@@ -378,14 +378,14 @@ export class StageManager {
     }
 
     // 4. Seamless Wabi-Sabi Gallery Limewash Plaster Backdrop
-    // Bottom of cylinder (v = 1.0 warm golden glow) aligns cleanly right at the walnut table horizon (y ≈ -0.25)!
-    const wallGeom = new THREE.CylinderGeometry(14.5, 14.5, 12.5, 48, 1, true);
+    // Extends well below table edge (y = -3.0..+13.0) so ZERO horizon seam ever appears at 45° or top views!
+    const wallGeom = new THREE.CylinderGeometry(14.5, 14.5, 16.0, 48, 1, true);
     const wallMat = new THREE.MeshBasicMaterial({
       side: THREE.BackSide,
       fog: false,
     });
     this.roomWallMesh = new THREE.Mesh(wallGeom, wallMat);
-    this.roomWallMesh.position.y = 6.0;
+    this.roomWallMesh.position.y = 5.0;
     this.scene.add(this.roomWallMesh);
 
     // 5. Floating Golden Sunbeam Dust Motes & Delicate Drifting Petals

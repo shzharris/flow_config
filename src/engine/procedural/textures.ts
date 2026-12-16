@@ -126,56 +126,57 @@ export function createBotanicalPetalTextureSet(
   throatHex: string,
   seed: number
 ): BotanicalTextureSet {
-  const key = `pbr-petal:${style}:${primaryHex}:${secondaryHex}:${throatHex}:${seed & 7}`;
+  const key = `pbr-petal-v2:${style}:${primaryHex}:${secondaryHex}:${throatHex}:${seed & 7}`;
   const cached = textureSetCache.get(key);
   if (cached) return cached;
 
   const size = 512;
-  const rng = createRng('pbrPetal', style, primaryHex, seed & 7);
+  const rng = createRng('pbrPetalV2', style, primaryHex, seed & 7);
 
-  // ==================== 1. DIFFUSE MAP ====================
+  // ==================== 1. DIFFUSE MAP (Richer oil-painting velvety pigment, less white-wash) ====================
   const [mapCanvas, mCtx] = makeCanvas(size, size);
-  const lightTip = mixHex(primaryHex, '#fffdf9', style === 'velvet-round' ? 0.22 : 0.34);
-  const deepBase = mixHex(secondaryHex, throatHex, style === 'speckled-lily' ? 0.45 : 0.32);
+  const lightTip = mixHex(primaryHex, '#fffaf2', style === 'velvet-round' ? 0.1 : 0.16);
+  const deepBase = mixHex(secondaryHex, throatHex, style === 'speckled-lily' ? 0.55 : 0.45);
+  const richMid = mixHex(primaryHex, secondaryHex, 0.24);
 
-  // Base vertical botanical pigment transition (v=0 base at bottom y=512, v=1 tip at top y=0)
+  // Richer botanical pigment transition (deep saturated throat -> velvety mid -> softly luminous rim)
   const vGrad = mCtx.createLinearGradient(0, size, 0, 0);
   vGrad.addColorStop(0.0, deepBase);
-  vGrad.addColorStop(0.24, secondaryHex);
-  vGrad.addColorStop(0.68, primaryHex);
-  vGrad.addColorStop(0.94, lightTip);
-  vGrad.addColorStop(1.0, mixHex(primaryHex, '#ffffff', 0.42));
+  vGrad.addColorStop(0.28, mixHex(secondaryHex, deepBase, 0.22));
+  vGrad.addColorStop(0.64, richMid);
+  vGrad.addColorStop(0.92, primaryHex);
+  vGrad.addColorStop(1.0, lightTip);
   mCtx.fillStyle = vGrad;
   mCtx.fillRect(0, 0, size, size);
 
-  // Radial throat glow near petal base (y = size)
-  const throatGrad = mCtx.createRadialGradient(size * 0.5, size * 0.96, 12, size * 0.5, size * 0.94, size * 0.48);
-  throatGrad.addColorStop(0, mixHex(throatHex, secondaryHex, 0.4));
-  throatGrad.addColorStop(0.55, 'rgba(255,255,255,0)');
-  mCtx.globalAlpha = style === 'cupped-waxy' ? 0.48 : 0.34;
+  // Deep velvety throat shadow & color concentration near base
+  const throatGrad = mCtx.createRadialGradient(size * 0.5, size * 0.96, 10, size * 0.5, size * 0.92, size * 0.54);
+  throatGrad.addColorStop(0, mixHex(throatHex, deepBase, 0.5));
+  throatGrad.addColorStop(0.6, 'rgba(0,0,0,0)');
+  mCtx.globalAlpha = style === 'cupped-waxy' ? 0.55 : 0.48;
   mCtx.fillStyle = throatGrad;
   mCtx.fillRect(0, 0, size, size);
 
-  // Subtle translucent edge blush for rose/peony/hydrangea
+  // Subtle lush velvet blush along outer petal curvature
   if (style === 'velvet-round' || style === 'ruffled-silk' || style === 'veined-bract') {
-    const rimGrad = mCtx.createRadialGradient(size * 0.5, size * 0.56, size * 0.2, size * 0.5, size * 0.5, size * 0.56);
+    const rimGrad = mCtx.createRadialGradient(size * 0.5, size * 0.56, size * 0.18, size * 0.5, size * 0.5, size * 0.56);
     rimGrad.addColorStop(0, 'rgba(255,255,255,0)');
-    rimGrad.addColorStop(0.75, 'rgba(255,255,255,0)');
-    rimGrad.addColorStop(1, mixHex(secondaryHex, '#ffffff', 0.25));
-    mCtx.globalAlpha = 0.24;
+    rimGrad.addColorStop(0.72, 'rgba(255,255,255,0)');
+    rimGrad.addColorStop(1, mixHex(secondaryHex, deepBase, 0.3));
+    mCtx.globalAlpha = 0.26;
     mCtx.fillStyle = rimGrad;
     mCtx.fillRect(0, 0, size, size);
   }
 
-  // Organic painterly pigment clouds (breaks up computer-flat gradients)
-  for (let i = 0; i < 28; i++) {
-    const cx = rngRange(rng, 40, size - 40);
-    const cy = rngRange(rng, 40, size - 40);
-    const r = rngRange(rng, 38, 128);
+  // Organic painterly pigment clouds (velvety oil-painting tonal depth)
+  for (let i = 0; i < 32; i++) {
+    const cx = rngRange(rng, 36, size - 36);
+    const cy = rngRange(rng, 36, size - 36);
+    const r = rngRange(rng, 42, 136);
     const rad = mCtx.createRadialGradient(cx, cy, 4, cx, cy, r);
-    rad.addColorStop(0, i % 2 === 0 ? lightTip : secondaryHex);
+    rad.addColorStop(0, i % 3 === 0 ? lightTip : deepBase);
     rad.addColorStop(1, 'rgba(255,255,255,0)');
-    mCtx.globalAlpha = rngRange(rng, 0.05, 0.12);
+    mCtx.globalAlpha = rngRange(rng, 0.06, 0.15);
     mCtx.fillStyle = rad;
     mCtx.beginPath();
     mCtx.arc(cx, cy, r, 0, Math.PI * 2);
@@ -185,35 +186,32 @@ export function createBotanicalPetalTextureSet(
   // Fine botanical vein network fanning gracefully from base to tip
   const veinCount = style === 'narrow-ray' ? 7 : style === 'veined-bract' ? 15 : 19;
   for (let i = 0; i < veinCount; i++) {
-    const frac = (i / (veinCount - 1)) * 2 - 1; // -1..1
+    const frac = (i / (veinCount - 1)) * 2 - 1;
     const startX = size * 0.5 + frac * size * 0.08;
     const ctrlX = size * 0.5 + frac * size * 0.34 + rngRange(rng, -8, 8);
     const endX = size * 0.5 + frac * size * 0.46 + rngRange(rng, -10, 10);
     const endY = size * (0.04 + Math.abs(frac) * 0.14);
 
-    // Subtle dark vein shadow
-    mCtx.globalAlpha = style === 'veined-bract' ? 0.24 : 0.13;
+    mCtx.globalAlpha = style === 'veined-bract' ? 0.3 : 0.18;
     mCtx.strokeStyle = deepBase;
-    mCtx.lineWidth = Math.abs(frac) < 0.15 ? 2.4 : 1.3;
+    mCtx.lineWidth = Math.abs(frac) < 0.15 ? 2.6 : 1.5;
     mCtx.beginPath();
     mCtx.moveTo(startX, size);
     mCtx.quadraticCurveTo(ctrlX, size * 0.52, endX, endY);
     mCtx.stroke();
 
-    // Adjacent luminous micro-highlight (gives real translucent tissue look)
-    mCtx.globalAlpha = 0.14;
-    mCtx.strokeStyle = '#ffffff';
+    mCtx.globalAlpha = 0.12;
+    mCtx.strokeStyle = '#fff9ee';
     mCtx.lineWidth = 1.0;
     mCtx.beginPath();
     mCtx.moveTo(startX + 1.5, size);
     mCtx.quadraticCurveTo(ctrlX + 1.5, size * 0.52, endX + 1.5, endY);
     mCtx.stroke();
 
-    // Secondary cross-veinlets for hydrangea bracts
     if (style === 'veined-bract' && i % 2 === 0) {
-      mCtx.globalAlpha = 0.16;
+      mCtx.globalAlpha = 0.2;
       mCtx.strokeStyle = deepBase;
-      mCtx.lineWidth = 0.9;
+      mCtx.lineWidth = 1.0;
       for (let k = 1; k <= 3; k++) {
         const t = k * 0.24;
         const bx = (1 - t) * (1 - t) * startX + 2 * (1 - t) * t * ctrlX + t * t * endX;
@@ -226,22 +224,20 @@ export function createBotanicalPetalTextureSet(
     }
   }
 
-  // Lily throat botanical freckles / papillae
   if (style === 'speckled-lily') {
-    mCtx.globalAlpha = 0.48;
-    mCtx.fillStyle = mixHex(throatHex, '#8c3c4c', 0.65);
-    for (let i = 0; i < 36; i++) {
-      const sy = rngRange(rng, size * 0.48, size * 0.88);
-      const spread = (1 - (sy - size * 0.48) / (size * 0.42)) * 90 + 24;
+    mCtx.globalAlpha = 0.54;
+    mCtx.fillStyle = mixHex(throatHex, '#843444', 0.68);
+    for (let i = 0; i < 38; i++) {
+      const sy = rngRange(rng, size * 0.46, size * 0.88);
+      const spread = (1 - (sy - size * 0.46) / (size * 0.42)) * 90 + 24;
       const sx = size * 0.5 + rngRange(rng, -spread, spread);
-      const rx = rngRange(rng, 1.8, 3.8);
+      const rx = rngRange(rng, 1.8, 4.0);
       const ry = rx * rngRange(rng, 1.3, 2.0);
       mCtx.beginPath();
       mCtx.ellipse(sx, sy, rx, ry, rngRange(rng, -0.3, 0.3), 0, Math.PI * 2);
       mCtx.fill();
     }
-    // Luminous central lime-cream midrib stripe on lily
-    mCtx.globalAlpha = 0.32;
+    mCtx.globalAlpha = 0.34;
     const midGrad = mCtx.createLinearGradient(size * 0.5 - 16, 0, size * 0.5 + 16, 0);
     midGrad.addColorStop(0, 'rgba(255,255,255,0)');
     midGrad.addColorStop(0.5, '#f6f8e2');
@@ -250,33 +246,44 @@ export function createBotanicalPetalTextureSet(
     mCtx.fillRect(size * 0.5 - 18, size * 0.14, 36, size * 0.84);
   }
 
-  // ==================== 2. BUMP MAP (Silk Micro-striations + Creases) ====================
+  // ==================== 2. HEIGHT + ROUGHNESS MAPS (Velvet Creases & Satin Ridges) ====================
   const [bumpCanvas, bCtx] = makeCanvas(size, size);
+  const [roughCanvas, rCtx] = makeCanvas(size, size);
   bCtx.fillStyle = '#808080';
   bCtx.fillRect(0, 0, size, size);
+  // Base velvet roughness: matte velvety throat & valleys (~0.74), smoother waxy sheen on tulips/lilies
+  rCtx.fillStyle = style === 'cupped-waxy' ? '#707070' : '#b8b8b8';
+  rCtx.fillRect(0, 0, size, size);
 
-  // Soft longitudinal silk flutes (light catches realistic petal folds!)
   const fluteCount = style === 'ruffled-silk' ? 28 : style === 'narrow-ray' ? 9 : 18;
   for (let i = 0; i < fluteCount; i++) {
     const frac = (i / (fluteCount - 1)) * 2 - 1;
     const startX = size * 0.5 + frac * size * 0.1;
     const endX = size * 0.5 + frac * size * 0.48;
     const bright = i % 2 === 0;
-    bCtx.globalAlpha = style === 'ruffled-silk' ? 0.22 : 0.15;
-    bCtx.strokeStyle = bright ? '#c8c8c8' : '#3a3a3a';
-    bCtx.lineWidth = style === 'narrow-ray' ? 14 : 9;
+    bCtx.globalAlpha = style === 'ruffled-silk' ? 0.28 : 0.2;
+    bCtx.strokeStyle = bright ? '#d8d8d8' : '#2c2c2c';
+    bCtx.lineWidth = style === 'narrow-ray' ? 14 : 10;
     bCtx.beginPath();
     bCtx.moveTo(startX, size);
     bCtx.quadraticCurveTo(size * 0.5 + frac * size * 0.32, size * 0.5, endX, size * 0.04);
     bCtx.stroke();
+
+    // Raised ridges catch soft velvety light, valleys stay deeper matte
+    rCtx.globalAlpha = 0.24;
+    rCtx.strokeStyle = bright ? '#7e7e7e' : '#e0e0e0';
+    rCtx.lineWidth = 10;
+    rCtx.beginPath();
+    rCtx.moveTo(startX, size);
+    rCtx.quadraticCurveTo(size * 0.5 + frac * size * 0.32, size * 0.5, endX, size * 0.04);
+    rCtx.stroke();
   }
 
-  // Crisp fine silk fiber striations
-  for (let i = 0; i < 90; i++) {
+  for (let i = 0; i < 110; i++) {
     const frac = rngRange(rng, -0.95, 0.95);
-    bCtx.globalAlpha = rngRange(rng, 0.06, 0.14);
-    bCtx.strokeStyle = i % 2 === 0 ? '#dadada' : '#4a4a4a';
-    bCtx.lineWidth = rngRange(rng, 1.0, 2.2);
+    bCtx.globalAlpha = rngRange(rng, 0.08, 0.18);
+    bCtx.strokeStyle = i % 2 === 0 ? '#e4e4e4' : '#3a3a3a';
+    bCtx.lineWidth = rngRange(rng, 1.0, 2.4);
     bCtx.beginPath();
     bCtx.moveTo(size * 0.5 + frac * size * 0.12, size);
     bCtx.quadraticCurveTo(
@@ -296,7 +303,6 @@ export function createBotanicalPetalTextureSet(
 
   aCtx.beginPath();
   if (style === 'ruffled-silk') {
-    // Organic softly scalloped/notched top rim (peony / cosmos)
     aCtx.moveTo(size * 0.42, size);
     aCtx.bezierCurveTo(size * 0.04, size * 0.72, size * 0.02, size * 0.24, size * 0.14, size * 0.10);
     const scallops = 7;
@@ -311,21 +317,18 @@ export function createBotanicalPetalTextureSet(
     aCtx.bezierCurveTo(size * 0.98, size * 0.24, size * 0.96, size * 0.72, size * 0.58, size);
     aCtx.closePath();
   } else if (style === 'velvet-round' || style === 'veined-bract') {
-    // Broad lush obovate / subtle heart-top rose & ranunculus petal
     aCtx.moveTo(size * 0.40, size);
     aCtx.bezierCurveTo(size * 0.04, size * 0.72, size * 0.02, size * 0.14, size * 0.28, size * 0.04);
     aCtx.quadraticCurveTo(size * 0.50, size * 0.09, size * 0.72, size * 0.04);
     aCtx.bezierCurveTo(size * 0.98, size * 0.14, size * 0.96, size * 0.72, size * 0.60, size);
     aCtx.closePath();
   } else if (style === 'narrow-ray') {
-    // Graceful elongated daisy/sunflower ray with delicate rounded tip
     aCtx.moveTo(size * 0.34, size);
     aCtx.bezierCurveTo(size * 0.10, size * 0.65, size * 0.08, size * 0.16, size * 0.34, size * 0.04);
     aCtx.quadraticCurveTo(size * 0.50, size * 0.01, size * 0.66, size * 0.04);
     aCtx.bezierCurveTo(size * 0.92, size * 0.16, size * 0.90, size * 0.65, size * 0.66, size);
     aCtx.closePath();
   } else {
-    // Smooth classical tulip / lily oval with gentle tapered tip
     aCtx.moveTo(size * 0.36, size);
     aCtx.bezierCurveTo(size * 0.04, size * 0.68, size * 0.06, size * 0.22, size * 0.50, size * 0.02);
     aCtx.bezierCurveTo(size * 0.94, size * 0.22, size * 0.96, size * 0.68, size * 0.64, size);
@@ -340,10 +343,15 @@ export function createBotanicalPetalTextureSet(
   const bumpMap = new THREE.CanvasTexture(bumpCanvas);
   bumpMap.anisotropy = 4;
 
+  const normalMap = heightCanvasToNormalTexture(bumpCanvas, style === 'ruffled-silk' ? 2.4 : 1.9);
+
+  const roughnessMap = new THREE.CanvasTexture(roughCanvas);
+  roughnessMap.anisotropy = 4;
+
   const alphaMap = new THREE.CanvasTexture(alphaCanvas);
   alphaMap.anisotropy = 4;
 
-  const set: BotanicalTextureSet = { map, bumpMap, alphaMap };
+  const set: BotanicalTextureSet = { map, bumpMap, normalMap, roughnessMap, alphaMap };
   textureSetCache.set(key, set);
   return set;
 }
@@ -1164,13 +1172,14 @@ export function createSunlitPlasterWallTexture(
     const midHex = `#${midBase.getHexString()}`;
     const lowHex = `#${lowGlow.getHexString()}`;
 
-    // Vertical chiaroscuro wall wash: moody smoky-taupe top -> velvety greige mid -> warm amber lower wall
+    // Vertical chiaroscuro wall wash: moody smoky-taupe top -> velvety greige mid -> warm amber glow right behind vase (y≈0..3)
     const vGrad = ctx.createLinearGradient(0, 0, 0, 512);
     vGrad.addColorStop(0.0, topHex);
     vGrad.addColorStop(0.32, mixHex(topHex, midHex, 0.55));
-    vGrad.addColorStop(0.62, midHex);
-    vGrad.addColorStop(0.84, mixHex(midHex, lowHex, 0.72));
-    vGrad.addColorStop(1.0, lowHex);
+    vGrad.addColorStop(0.56, midHex);
+    vGrad.addColorStop(0.76, mixHex(midHex, lowHex, 0.78));
+    vGrad.addColorStop(0.88, lowHex);
+    vGrad.addColorStop(1.0, mixHex(midHex, lowHex, 0.45));
     ctx.fillStyle = vGrad;
     ctx.fillRect(0, 0, 1024, 512);
 
