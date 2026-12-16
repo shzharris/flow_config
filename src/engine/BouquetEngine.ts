@@ -128,6 +128,8 @@ export class BouquetEngine {
     pmrem.dispose();
 
     this.stage = new StageManager(this.scene, initialSeed);
+    // Seat vase gently into the depressed center of the soft quilted cushion (-5mm) for zero floating gap
+    this.vaseGroup.position.y = -0.005;
     this.scene.add(this.vaseGroup);
     this.scene.add(this.stemsGroup);
 

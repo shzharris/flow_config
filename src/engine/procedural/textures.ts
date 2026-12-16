@@ -1470,13 +1470,15 @@ export function createMoodBackgroundTexture(innerHex: string, outerHex: string):
 }
 
 export function createSoftShadowTexture(): THREE.CanvasTexture {
-  return getOrCreate('soft-shadow-v2', () => {
+  return getOrCreate('soft-shadow-v3', () => {
     const [canvas, ctx] = makeCanvas(256, 256);
-    const grad = ctx.createRadialGradient(128, 128, 6, 128, 128, 124);
-    grad.addColorStop(0, 'rgba(72, 48, 36, 0.42)');
-    grad.addColorStop(0.42, 'rgba(84, 58, 46, 0.24)');
-    grad.addColorStop(0.75, 'rgba(98, 72, 60, 0.08)');
-    grad.addColorStop(1, 'rgba(98, 72, 60, 0)');
+    // Rich dark contact-occlusion core hugging the vase footprint + feathered outer penumbra
+    const grad = ctx.createRadialGradient(128, 128, 18, 128, 128, 124);
+    grad.addColorStop(0.0, 'rgba(54, 34, 24, 0.62)');
+    grad.addColorStop(0.46, 'rgba(60, 38, 28, 0.46)');
+    grad.addColorStop(0.68, 'rgba(78, 54, 42, 0.22)');
+    grad.addColorStop(0.88, 'rgba(92, 68, 56, 0.06)');
+    grad.addColorStop(1.0, 'rgba(92, 68, 56, 0)');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, 256, 256);
 

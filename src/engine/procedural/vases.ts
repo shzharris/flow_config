@@ -216,6 +216,24 @@ export function createVaseMesh(vaseId: VaseId, bouquetSeed: number): THREE.Group
     jarMesh.renderOrder = 4;
     group.add(jarMesh);
 
+    // Thick refractive optical glass bottom puck so the Mason Jar visibly rests solidly on the cushion!
+    const basePuck = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.46, 0.43, 0.055, 48),
+      new THREE.MeshPhysicalMaterial({
+        color: new THREE.Color('#c5d8de'),
+        transparent: true,
+        opacity: 0.58,
+        roughness: 0.14,
+        clearcoat: 1.0,
+        ior: 1.5,
+      })
+    );
+    basePuck.position.y = 0.028;
+    basePuck.castShadow = true;
+    basePuck.receiveShadow = true;
+    basePuck.renderOrder = 3;
+    group.add(basePuck);
+
     // Subtle glass rim specular rings + screw thread hints
     const rimMat = new THREE.MeshPhysicalMaterial({
       color: '#ffffff',
@@ -316,6 +334,22 @@ export function createVaseMesh(vaseId: VaseId, bouquetSeed: number): THREE.Group
     const mesh = new THREE.Mesh(geom, frostedMat);
     mesh.renderOrder = 4;
     group.add(mesh);
+
+    // Thick frosted glass base foot for solid grounded weight & soft shadow casting
+    const glassBase = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.39, 0.35, 0.055, 48),
+      new THREE.MeshPhysicalMaterial({
+        color: new THREE.Color('#ddd6e6'),
+        transparent: true,
+        opacity: 0.72,
+        roughness: 0.32,
+      })
+    );
+    glassBase.position.y = 0.028;
+    glassBase.castShadow = true;
+    glassBase.receiveShadow = true;
+    glassBase.renderOrder = 3;
+    group.add(glassBase);
 
     // Crisp glass lip highlight ring
     const lip = new THREE.Mesh(

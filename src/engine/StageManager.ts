@@ -37,6 +37,7 @@ interface DustMote {
 }
 
 const TABLE_SURFACE_Y = -0.055;
+const CUSHION_RADIUS = 1.08;
 
 /**
  * Builds a solid oak tabletop with a smooth bullnose rounded edge and clean planar top-down UVs
@@ -68,30 +69,43 @@ function createBeveledOakTableGeometry(radius: number, thickness: number): THREE
 }
 
 /**
+ * Exact radial height profile of the 3D soft quilted cushion top surface.
+ * Flat depressed pocket (y = -0.004) from r=0..0.46 so every vase sits firmly nestled
+ * inside the plush pad, then softly puffs up to y = +0.036 around the outside of the vase!
+ */
+function cushionTopY(r: number): number {
+  const u = Math.min(1, Math.max(0, r / CUSHION_RADIUS));
+  if (u <= 0.42) return -0.004;
+  if (u <= 0.85) {
+    const t = (u - 0.42) / (0.85 - 0.42);
+    // Smooth S-curve rise hugging the outside of the vase base
+    const smooth = t * t * (3 - 2 * t);
+    return -0.004 + smooth * 0.04;
+  }
+  const t = (u - 0.85) / 0.15;
+  return 0.036 * Math.cos(t * Math.PI * 0.5);
+}
+
+/**
  * Builds a 3D plump quilted soft cushion pad that rests on the oak table (y = TABLE_SURFACE_Y),
- * pillows smoothly up around its rounded edge (y = +0.036), and gently dimples down to y = 0.0
- * under the vase's weight!
+ * pillows smoothly up around its rounded edge (y = +0.036), and forms a flat depressed cradle
+ * in the center so every vase seats firmly with zero floating gap!
  */
 function createSoftCushionGeometry(radius: number): THREE.BufferGeometry {
-  // Profile from center (r=0) -> vase depression -> plush pillowed outer rim -> tucked underside
-  const profileKnots: Array<[number, number]> = [
-    [0.001, -0.002],          // Softly compressed under vase base (sits flush at y=0)
-    [radius * 0.26, 0.001],   // Inner vase footprint
-    [radius * 0.44, 0.014],   // Gentle fabric rise right outside vase base
-    [radius * 0.68, 0.034],   // Plump quilted shoulder
-    [radius * 0.86, 0.038],   // Fullest pillow crown
-    [radius * 0.96, 0.024],   // Softly rounded upper tuck
-    [radius * 1.0, 0.0],      // Cushion waist seam
-    [radius * 0.97, -0.028],  // Rounded lower tuck
-    [radius * 0.88, TABLE_SURFACE_Y + 0.002], // Meets oak table cleanly
-    [0.001, TABLE_SURFACE_Y + 0.002],
-  ];
+  const pts: THREE.Vector2[] = [];
+  // Top surface sampled directly from cushionTopY(r) so contact shadows can conform 100% flush!
+  const topSteps = 28;
+  for (let i = 0; i <= topSteps; i++) {
+    const r = Math.max(0.001, (i / topSteps) * radius);
+    pts.push(new THREE.Vector2(r, cushionTopY(r)));
+  }
+  // Rounded lower tuck meeting the oak tabletop cleanly
+  pts.push(new THREE.Vector2(radius * 0.985, -0.024));
+  pts.push(new THREE.Vector2(radius * 0.91, TABLE_SURFACE_Y + 0.002));
+  pts.push(new THREE.Vector2(0.001, TABLE_SURFACE_Y + 0.002));
 
-  const spline = new THREE.SplineCurve(profileKnots.map(([r, y]) => new THREE.Vector2(r, y)));
-  const sampled = spline.getPoints(44);
-  const geom = new THREE.LatheGeometry(sampled, 72);
+  const geom = new THREE.LatheGeometry(pts, 72);
 
-  // Top-down planar UV projection so diamond quilting & linen weave stay perfectly undistorted!
   const pos = geom.attributes.position;
   const uv = geom.attributes.uv;
   const span = radius * 2.04;
@@ -102,6 +116,47 @@ function createSoftCushionGeometry(radius: number): THREE.BufferGeometry {
   }
   uv.needsUpdate = true;
   geom.computeVertexNormals();
+  return geom;
+}
+
+/**
+ * Builds a surface-conforming contact shadow disc draped 2mm ABOVE the exact cushionTopY(r) curve,
+ * so the contact occlusion crease NEVER gets buried under the pillowed cushion geometry!
+ */
+function createConformingVaseShadowGeometry(maxRadius: number): THREE.BufferGeometry {
+  const rings = 16;
+  const segs = 48;
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+
+  for (let ir = 0; ir <= rings; ir++) {
+    const frac = ir / rings;
+    const r = frac * maxRadius;
+    const y = cushionTopY(r) + 0.0025;
+    for (let is = 0; is <= segs; is++) {
+      const a = (is / segs) * Math.PI * 2;
+      const x = Math.cos(a) * r;
+      const z = Math.sin(a) * r;
+      positions.push(x, y, z);
+      uvs.push(0.5 + (x / (maxRadius * 2)), 0.5 + (z / (maxRadius * 2)));
+    }
+  }
+
+  for (let ir = 0; ir < rings; ir++) {
+    for (let is = 0; is < segs; is++) {
+      const a = ir * (segs + 1) + is;
+      const b = a + 1;
+      const c = a + (segs + 1);
+      const d = c + 1;
+      indices.push(a, c, b, b, c, d);
+    }
+  }
+
+  const geom = new THREE.BufferGeometry();
+  geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geom.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geom.setIndex(indices);
   return geom;
 }
 
@@ -185,8 +240,8 @@ export class StageManager {
     this.tableTopMesh.receiveShadow = true;
     this.scene.add(this.tableTopMesh);
 
-    // 3. 3D Sculpted Soft Quilted Linen Cushion Pad (软垫) resting on the table & dimpling under the vase!
-    const cushionRadius = 1.08;
+    // 3. 3D Sculpted Soft Quilted Linen Cushion Pad (软垫) resting on the table & cradling the vase!
+    const cushionRadius = CUSHION_RADIUS;
     const cushionTex = createQuiltedCushionTextureSet(bouquetSeed);
     const cushionMat = new THREE.MeshPhysicalMaterial({
       map: cushionTex.map,
@@ -235,18 +290,17 @@ export class StageManager {
     this.cushionContactShadow.position.y = TABLE_SURFACE_Y + 0.002;
     this.scene.add(this.cushionContactShadow);
 
-    // Dual-Layer Contact Shadows (Layer 2: Vase foot weighted inside soft cushion depression)
+    // Dual-Layer Contact Shadows (Layer 2: Conforming shadow draped flush OVER the cushion curve around vase foot!)
     this.shadowDisc = new THREE.Mesh(
-      new THREE.PlaneGeometry(1.16, 1.16),
+      createConformingVaseShadowGeometry(0.84),
       new THREE.MeshBasicMaterial({
         map: createSoftShadowTexture(),
         transparent: true,
-        opacity: 0.85,
+        opacity: 0.94,
         depthWrite: false,
       })
     );
-    this.shadowDisc.rotation.x = -Math.PI / 2;
-    this.shadowDisc.position.y = 0.002;
+    this.shadowDisc.renderOrder = 1;
     this.scene.add(this.shadowDisc);
 
     // Lightweight Volumetric Window Sunlight Shafts (soft diagonal god-rays from upper-right window)
