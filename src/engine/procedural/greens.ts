@@ -5,9 +5,99 @@ import {
   createBotanicalLeafTextureSet,
   createStemTextureSet,
   type LeafStyle,
+  type StemSkinStyle,
 } from './textures';
 import type { StemCurveResult } from '../VaseConstraint';
 import type { AssetId, GreenAssetId } from '../../types/bouquet';
+
+function pickStemSkinStyle(assetId: AssetId): StemSkinStyle {
+  if (assetId === 'rose' || assetId === 'peony') return 'rose-blush';
+  if (
+    assetId === 'eucalyptus' ||
+    assetId === 'olive' ||
+    assetId === 'pussy-willow' ||
+    assetId === 'hydrangea'
+  ) {
+    return 'woody-bark';
+  }
+  if (assetId === 'wheat') return 'straw-culm';
+  return 'herbaceous';
+}
+
+/**
+ * Generates an organically tapered, slightly nodal botanical stem mesh along `curve`
+ * (thicker near cut base, tapering gracefully toward tip, with subtle swells at leaf nodes
+ * and clean cylindrical UVs so PBR bark/epidermis normalMaps wrap seamlessly).
+ */
+function createTaperedOrganicStemGeometry(
+  curve: THREE.CatmullRomCurve3,
+  baseRadius: number,
+  tipTaper: number,
+  nodeTs: number[],
+  seed: number,
+  tubularSegments = 36,
+  radialSegments = 10
+): THREE.BufferGeometry {
+  const frames = curve.computeFrenetFrames(tubularSegments, false);
+  const rng = createRng('taperStem', seed);
+  const wobblePhase = rngRange(rng, 0, Math.PI * 2);
+
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+
+  for (let i = 0; i <= tubularSegments; i++) {
+    const t = i / tubularSegments;
+    const center = curve.getPointAt(t);
+    const N = frames.normals[i];
+    const B = frames.binormals[i];
+
+    // Natural taper from thick cut base (1.22x) down to slender upper neck (tipTaper)
+    let r = baseRadius * (1.22 * (1 - t) + tipTaper * t);
+
+    // Subtle organic botanical swell right around leaf-attachment nodes
+    for (const nt of nodeTs) {
+      const d = Math.abs(t - nt);
+      if (d < 0.045) {
+        r *= 1 + 0.14 * Math.cos((d / 0.045) * Math.PI * 0.5);
+      }
+    }
+
+    for (let j = 0; j <= radialSegments; j++) {
+      const u = j / radialSegments;
+      const theta = u * Math.PI * 2;
+      // Subtle vascular cross-section ribbing (natural stems are never mathematical cylinders!)
+      const rib = 1 + Math.sin(theta * 5 + wobblePhase + t * 4) * 0.045;
+      const rr = r * rib;
+
+      const cos = Math.cos(theta);
+      const sin = Math.sin(theta);
+      const vx = center.x + rr * (cos * N.x + sin * B.x);
+      const vy = center.y + rr * (cos * N.y + sin * B.y);
+      const vz = center.z + rr * (cos * N.z + sin * B.z);
+
+      positions.push(vx, vy, vz);
+      uvs.push(u, t);
+    }
+  }
+
+  for (let i = 0; i < tubularSegments; i++) {
+    for (let j = 0; j < radialSegments; j++) {
+      const a = i * (radialSegments + 1) + j;
+      const b = a + (radialSegments + 1);
+      const c = b + 1;
+      const d = a + 1;
+      indices.push(a, b, d, b, c, d);
+    }
+  }
+
+  const geom = new THREE.BufferGeometry();
+  geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geom.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geom.setIndex(indices);
+  geom.computeVertexNormals();
+  return geom;
+}
 
 /**
  * Generates an arched, softly folded botanical leaf card geometry (UV [0..1]x[0..1])
@@ -86,8 +176,9 @@ function makeBotanicalLeafMaterial(
 }
 
 /**
- * Builds the curved fibrous botanical stem mesh along the full curve (including underwater segment),
- * plus realistic petiole-mounted serrated stem leaves for flowers.
+ * Builds the organically tapered, PBR-skinned botanical stem mesh along the full curve
+ * (with species bark/epidermis normalMap & roughnessMap, fresh pale cut bottom tip,
+ * soft rose prickles, and realistic petiole-mounted serrated stem leaves).
  */
 export function buildStemTubeAndLeaves(
   assetId: AssetId,
@@ -97,26 +188,85 @@ export function buildStemTubeAndLeaves(
   const group = new THREE.Group();
   const asset = ASSET_MAP[assetId];
   const rng = createRng('stem', assetId, seed);
+  const skinStyle = pickStemSkinStyle(assetId);
 
-  const stemTex = createStemTextureSet(asset.stemColor, seed);
+  const leafTs =
+    asset.category === 'flower' && assetId !== 'babys-breath' && assetId !== 'lavender'
+      ? [
+          THREE.MathUtils.lerp(curveRes.pivotT, 1, 0.34),
+          THREE.MathUtils.lerp(curveRes.pivotT, 1, 0.58),
+        ]
+      : [];
+
+  const stemTex = createStemTextureSet(asset.stemColor, seed, skinStyle);
   const stemMat = new THREE.MeshPhysicalMaterial({
     map: stemTex.map,
-    bumpMap: stemTex.bumpMap,
-    bumpScale: 0.008,
-    roughness: 0.66,
+    normalMap: stemTex.normalMap,
+    normalScale: new THREE.Vector2(
+      skinStyle === 'woody-bark' ? 1.05 : 0.72,
+      skinStyle === 'woody-bark' ? 1.05 : 0.72
+    ),
+    roughnessMap: stemTex.roughnessMap,
+    roughness: skinStyle === 'woody-bark' ? 0.92 : 0.64,
     metalness: 0.0,
-    sheen: 0.16,
+    sheen: skinStyle === 'woody-bark' ? 0.12 : 0.24,
+    sheenColor: new THREE.Color('#eef5e8'),
   });
 
-  const tubeGeom = new THREE.TubeGeometry(curveRes.curve, 30, asset.stemRadius, 9, false);
-  const tubeMesh = new THREE.Mesh(tubeGeom, stemMat);
+  const tipTaper = asset.category === 'green' ? 0.52 : 0.78;
+  const stemGeom = createTaperedOrganicStemGeometry(
+    curveRes.curve,
+    asset.stemRadius,
+    tipTaper,
+    leafTs,
+    seed
+  );
+  const tubeMesh = new THREE.Mesh(stemGeom, stemMat);
   tubeMesh.castShadow = true;
   tubeMesh.receiveShadow = true;
   tubeMesh.userData.isStemBody = true;
   group.add(tubeMesh);
 
-  // Attach natural petiole-mounted serrated foliage leaves to flower stems (skip minimalist babys-breath / lavender)
-  if (asset.category === 'flower' && assetId !== 'babys-breath' && assetId !== 'lavender') {
+  // Freshly trimmed pale cream-green pith cross-section cap at submerged bottom end (visible in glass jars!)
+  const botPt = curveRes.curve.getPointAt(0);
+  const botTan = curveRes.curve.getTangentAt(0).normalize();
+  const cutCap = new THREE.Mesh(
+    new THREE.CircleGeometry(asset.stemRadius * 1.18, 10),
+    new THREE.MeshStandardMaterial({
+      color: skinStyle === 'woody-bark' ? '#d9cbb3' : '#d5e4be',
+      roughness: 0.85,
+      side: THREE.DoubleSide,
+    })
+  );
+  cutCap.position.copy(botPt);
+  cutCap.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, -1), botTan);
+  cutCap.rotateX(0.38); // florist diagonal cut feel
+  group.add(cutCap);
+
+  // Delicate natural thorns/prickles along rose stems
+  if (assetId === 'rose') {
+    const prickleMat = new THREE.MeshStandardMaterial({ color: '#7d4d50', roughness: 0.65 });
+    const prickleGeom = new THREE.ConeGeometry(0.011, 0.034, 6);
+    prickleGeom.translate(0, 0.017, 0);
+    for (let i = 0; i < 4; i++) {
+      const t = THREE.MathUtils.lerp(curveRes.pivotT, 1, 0.18 + i * 0.2);
+      const pt = curveRes.curve.getPointAt(t);
+      const tan = curveRes.curve.getTangentAt(t).normalize();
+      const thornNode = new THREE.Group();
+      thornNode.position.copy(pt);
+      thornNode.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), tan);
+      thornNode.rotateY(i * 2.3 + rngRange(rng, -0.3, 0.3));
+
+      const thorn = new THREE.Mesh(prickleGeom, prickleMat);
+      thorn.position.z = asset.stemRadius * 0.85;
+      thorn.rotation.x = 1.95; // subtly hooked downward like real rose prickles!
+      thornNode.add(thorn);
+      group.add(thornNode);
+    }
+  }
+
+  // Attach natural petiole-mounted serrated foliage leaves with sheathing node collars
+  if (leafTs.length > 0) {
     const leafMat = makeBotanicalLeafMaterial(
       'serrated-rose',
       '#61875a',
@@ -126,13 +276,9 @@ export function buildStemTubeAndLeaves(
       { roughness: 0.44, sheen: 0.25, bumpScale: 0.024 }
     );
     const bladeGeom = createArchedLeafCardGeometry(0.16, 0.26, 0.045, 0.016);
-    const petioleGeom = new THREE.CylinderGeometry(0.006, 0.008, 0.085, 6);
+    const petioleGeom = new THREE.CylinderGeometry(0.0055, 0.0085, 0.085, 6);
     petioleGeom.translate(0, 0.042, 0);
-
-    const leafTs = [
-      THREE.MathUtils.lerp(curveRes.pivotT, 1, 0.34),
-      THREE.MathUtils.lerp(curveRes.pivotT, 1, 0.58),
-    ];
+    const stipuleGeom = new THREE.ConeGeometry(0.014, 0.042, 6);
 
     leafTs.forEach((t, idx) => {
       const pt = curveRes.curve.getPoint(t);
@@ -142,7 +288,12 @@ export function buildStemTubeAndLeaves(
       node.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), tan);
       node.rotateY(idx * Math.PI + rngRange(rng, -0.45, 0.45));
 
-      // Slender outward petiole cleanly separating the leaf blade from the stem tube
+      // Subtle sheathing stipule collar wrapping the stem-to-petiole junction
+      const stipule = new THREE.Mesh(stipuleGeom, stemMat);
+      stipule.position.set(0, 0.01, asset.stemRadius * 0.45);
+      stipule.rotation.x = 0.42;
+      node.add(stipule);
+
       const spray = new THREE.Group();
       spray.rotation.x = 0.78 + rngRange(rng, -0.1, 0.12);
 
@@ -158,7 +309,6 @@ export function buildStemTubeAndLeaves(
       mainLeaf.receiveShadow = true;
       spray.add(mainLeaf);
 
-      // Compound side leaflets for rose / peony / hydrangea
       if (assetId === 'rose' || assetId === 'peony' || assetId === 'hydrangea') {
         for (const side of [-1, 1]) {
           const sideLeaf = new THREE.Mesh(bladeGeom, leafMat);

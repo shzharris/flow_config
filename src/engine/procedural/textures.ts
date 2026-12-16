@@ -7,7 +7,72 @@ const textureSetCache = new Map<string, BotanicalTextureSet>();
 export interface BotanicalTextureSet {
   map: THREE.CanvasTexture;
   bumpMap: THREE.CanvasTexture;
+  normalMap?: THREE.CanvasTexture;
+  roughnessMap?: THREE.CanvasTexture;
   alphaMap?: THREE.CanvasTexture;
+}
+
+export type StemSkinStyle = 'herbaceous' | 'rose-blush' | 'woody-bark' | 'straw-culm';
+
+/**
+ * Converts a grayscale height canvas into a tangent-space Three.js normalMap via Sobel filter.
+ * Gives wood grain, quilted fabric, and stem epidermis crisp directional sunlight shading!
+ */
+function heightCanvasToNormalTexture(
+  heightCanvas: HTMLCanvasElement,
+  strength = 2.4,
+  repeatX = 1,
+  repeatY = 1
+): THREE.CanvasTexture {
+  const w = heightCanvas.width;
+  const h = heightCanvas.height;
+  const srcCtx = heightCanvas.getContext('2d')!;
+  const srcData = srcCtx.getImageData(0, 0, w, h).data;
+
+  const [outCanvas, outCtx] = makeCanvas(w, h);
+  const outImg = outCtx.createImageData(w, h);
+  const dst = outImg.data;
+
+  const sample = (x: number, y: number): number => {
+    const wx = ((x % w) + w) % w;
+    const wy = ((y % h) + h) % h;
+    return srcData[(wy * w + wx) * 4] / 255;
+  };
+
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const tl = sample(x - 1, y - 1);
+      const t = sample(x, y - 1);
+      const tr = sample(x + 1, y - 1);
+      const l = sample(x - 1, y);
+      const r = sample(x + 1, y);
+      const bl = sample(x - 1, y + 1);
+      const b = sample(x, y + 1);
+      const br = sample(x + 1, y + 1);
+
+      const dX = (tr + 2 * r + br - (tl + 2 * l + bl)) * strength;
+      const dY = (bl + 2 * b + br - (tl + 2 * t + tr)) * strength;
+      const dZ = 1.0;
+      const invLen = 1 / Math.hypot(dX, dY, dZ);
+
+      const idx = (y * w + x) * 4;
+      dst[idx] = Math.round((-dX * invLen * 0.5 + 0.5) * 255);
+      dst[idx + 1] = Math.round((-dY * invLen * 0.5 + 0.5) * 255);
+      dst[idx + 2] = Math.round((dZ * invLen * 0.5 + 0.5) * 255);
+      dst[idx + 3] = 255;
+    }
+  }
+
+  outCtx.putImageData(outImg, 0, 0);
+  const tex = new THREE.CanvasTexture(outCanvas);
+  if (repeatX !== 1 || repeatY !== 1) {
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(repeatX, repeatY);
+  }
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
+  return tex;
 }
 
 export type PetalStyle =
@@ -590,47 +655,173 @@ export function createPollenDiscTextureSet(
 }
 
 /**
- * Generates subtle fibrous longitudinal striations for natural botanical stems.
+ * Generates realistic species-specific botanical stem epidermis / bark PBR texture sets
+ * (diffuse + Sobel normalMap + roughnessMap) so stems look truly organic up close!
  */
-export function createStemTextureSet(baseHex: string, seed: number): BotanicalTextureSet {
-  const key = `pbr-stem:${baseHex}:${seed & 7}`;
+export function createStemTextureSet(
+  baseHex: string,
+  seed: number,
+  style: StemSkinStyle = 'herbaceous'
+): BotanicalTextureSet {
+  const key = `pbr-stem-v2:${style}:${baseHex}:${seed & 7}`;
   const cached = textureSetCache.get(key);
   if (cached) return cached;
 
-  const rng = createRng('pbrStem', baseHex, seed & 7);
-  const [mapCanvas, mCtx] = makeCanvas(128, 256);
-  const [bumpCanvas, bCtx] = makeCanvas(128, 256);
+  const w = 256;
+  const h = 512;
+  const rng = createRng('pbrStemV2', style, baseHex, seed & 7);
+  const [mapCanvas, mCtx] = makeCanvas(w, h);
+  const [heightCanvas, hCtx] = makeCanvas(w, h);
+  const [roughCanvas, rCtx] = makeCanvas(w, h);
 
-  mCtx.fillStyle = baseHex;
-  mCtx.fillRect(0, 0, 128, 256);
-  bCtx.fillStyle = '#808080';
-  bCtx.fillRect(0, 0, 128, 256);
+  // Subtle vertical botanical tint gradient (slightly paler & fresher near cut base, deeper/warmer higher up)
+  const baseGrad = mCtx.createLinearGradient(0, h, 0, 0);
+  if (style === 'woody-bark') {
+    baseGrad.addColorStop(0, mixHex(baseHex, '#5c4a3c', 0.25));
+    baseGrad.addColorStop(0.55, baseHex);
+    baseGrad.addColorStop(1, mixHex(baseHex, '#8c7a69', 0.22));
+  } else if (style === 'rose-blush') {
+    baseGrad.addColorStop(0, mixHex(baseHex, '#9ab58a', 0.22));
+    baseGrad.addColorStop(0.55, baseHex);
+    baseGrad.addColorStop(1, mixHex(baseHex, '#8c4c58', 0.28)); // subtle natural anthocyanin blush near bloom!
+  } else if (style === 'straw-culm') {
+    baseGrad.addColorStop(0, mixHex(baseHex, '#a88a55', 0.2));
+    baseGrad.addColorStop(0.5, baseHex);
+    baseGrad.addColorStop(1, mixHex(baseHex, '#f0d8a4', 0.26));
+  } else {
+    baseGrad.addColorStop(0, mixHex(baseHex, '#a5be94', 0.24));
+    baseGrad.addColorStop(0.5, baseHex);
+    baseGrad.addColorStop(1, mixHex(baseHex, '#486644', 0.16));
+  }
+  mCtx.fillStyle = baseGrad;
+  mCtx.fillRect(0, 0, w, h);
 
-  const lighter = mixHex(baseHex, '#d9e8cf', 0.28);
-  const darker = mixHex(baseHex, '#2d3f29', 0.3);
+  hCtx.fillStyle = '#808080';
+  hCtx.fillRect(0, 0, w, h);
+  // Roughness base: woody bark is matte (~0.88), herbaceous stem has waxy cuticle (~0.56)
+  rCtx.fillStyle = style === 'woody-bark' ? '#e2e2e2' : style === 'straw-culm' ? '#b8b8b8' : '#969696';
+  rCtx.fillRect(0, 0, w, h);
 
-  for (let i = 0; i < 40; i++) {
-    const x = rngRange(rng, 0, 128);
-    const w = rngRange(rng, 1.5, 4.5);
-    mCtx.globalAlpha = rngRange(rng, 0.1, 0.22);
-    mCtx.fillStyle = i % 2 === 0 ? lighter : darker;
-    mCtx.fillRect(x, 0, w, 256);
+  const lighter = mixHex(baseHex, '#ddebd3', style === 'woody-bark' ? 0.24 : 0.34);
+  const darker = mixHex(baseHex, '#263322', style === 'woody-bark' ? 0.45 : 0.36);
 
-    bCtx.globalAlpha = rngRange(rng, 0.12, 0.26);
-    bCtx.fillStyle = i % 2 === 0 ? '#bcbcbc' : '#4a4a4a';
-    bCtx.fillRect(x, 0, w, 256);
+  // 1. Longitudinal vascular ridges / bark fissures
+  const striationCount = style === 'woody-bark' ? 95 : 72;
+  for (let i = 0; i < striationCount; i++) {
+    const x0 = rngRange(rng, 0, w);
+    const lineW = style === 'woody-bark' ? rngRange(rng, 1.4, 4.8) : rngRange(rng, 1.0, 3.2);
+    const isRidge = i % 2 === 0;
+    const sway = style === 'woody-bark' ? rngRange(rng, 3, 9) : rngRange(rng, 0.5, 2.2);
+
+    mCtx.globalAlpha = style === 'woody-bark' ? rngRange(rng, 0.14, 0.3) : rngRange(rng, 0.08, 0.2);
+    mCtx.strokeStyle = isRidge ? lighter : darker;
+    mCtx.lineWidth = lineW;
+    mCtx.beginPath();
+    mCtx.moveTo(x0, 0);
+    mCtx.bezierCurveTo(x0 + sway, h * 0.33, x0 - sway, h * 0.66, x0, h);
+    mCtx.stroke();
+
+    hCtx.globalAlpha = style === 'woody-bark' ? rngRange(rng, 0.22, 0.42) : rngRange(rng, 0.14, 0.28);
+    hCtx.strokeStyle = isRidge ? '#d2d2d2' : '#323232';
+    hCtx.lineWidth = lineW;
+    hCtx.beginPath();
+    hCtx.moveTo(x0, 0);
+    hCtx.bezierCurveTo(x0 + sway, h * 0.33, x0 - sway, h * 0.66, x0, h);
+    hCtx.stroke();
+
+    rCtx.globalAlpha = 0.22;
+    rCtx.strokeStyle = isRidge ? '#787878' : '#dcdcdc';
+    rCtx.lineWidth = lineW;
+    rCtx.beginPath();
+    rCtx.moveTo(x0, 0);
+    rCtx.bezierCurveTo(x0 + sway, h * 0.33, x0 - sway, h * 0.66, x0, h);
+    rCtx.stroke();
+  }
+
+  // 2. Species-specific skin details
+  if (style === 'woody-bark') {
+    // Horizontal bark lenticels (皮孔) & mottled lichen/cork flecks
+    for (let i = 0; i < 85; i++) {
+      const lx = rngRange(rng, 0, w);
+      const ly = rngRange(rng, 0, h);
+      const lw = rngRange(rng, 6, 20);
+      const lh = rngRange(rng, 1.6, 3.2);
+      mCtx.globalAlpha = rngRange(rng, 0.22, 0.42);
+      mCtx.fillStyle = i % 3 === 0 ? '#c8baa8' : '#4a3a2f';
+      mCtx.beginPath();
+      mCtx.ellipse(lx, ly, lw * 0.5, lh * 0.5, rngRange(rng, -0.1, 0.1), 0, Math.PI * 2);
+      mCtx.fill();
+
+      hCtx.globalAlpha = 0.45;
+      hCtx.fillStyle = '#e5e5e5';
+      hCtx.beginPath();
+      hCtx.ellipse(lx, ly, lw * 0.5, lh * 0.5, 0, 0, Math.PI * 2);
+      hCtx.fill();
+    }
+  } else if (style === 'rose-blush') {
+    // Organic rosy-burgundy epidermal blush patches + fine pale epidermal flecks
+    for (let i = 0; i < 18; i++) {
+      const cx = rngRange(rng, 0, w);
+      const cy = rngRange(rng, 0, h * 0.72);
+      const rx = rngRange(rng, 16, 48);
+      const ry = rngRange(rng, 30, 95);
+      const rad = mCtx.createRadialGradient(cx, cy, 4, cx, cy, ry);
+      rad.addColorStop(0, '#8d4854');
+      rad.addColorStop(1, 'rgba(141, 72, 84, 0)');
+      mCtx.globalAlpha = rngRange(rng, 0.12, 0.24);
+      mCtx.fillStyle = rad;
+      mCtx.beginPath();
+      mCtx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+      mCtx.fill();
+    }
+    for (let i = 0; i < 120; i++) {
+      mCtx.globalAlpha = rngRange(rng, 0.12, 0.24);
+      mCtx.fillStyle = '#dce8cf';
+      mCtx.fillRect(rngRange(rng, 0, w), rngRange(rng, 0, h), 1.6, rngRange(rng, 3, 7));
+    }
+  } else if (style === 'straw-culm') {
+    // Crisp horizontal bamboo/wheat culm node rings
+    for (const ny of [128, 286, 420]) {
+      mCtx.globalAlpha = 0.42;
+      mCtx.fillStyle = '#997a46';
+      mCtx.fillRect(0, ny - 4, w, 8);
+      mCtx.globalAlpha = 0.35;
+      mCtx.fillStyle = '#f8e6bd';
+      mCtx.fillRect(0, ny - 7, w, 3);
+
+      hCtx.globalAlpha = 0.7;
+      hCtx.fillStyle = '#ffffff';
+      hCtx.fillRect(0, ny - 5, w, 10);
+    }
+  } else {
+    // Fine herbaceous stomatal speckles & subtle powdery glaucous sheen
+    for (let i = 0; i < 180; i++) {
+      mCtx.globalAlpha = rngRange(rng, 0.08, 0.2);
+      mCtx.fillStyle = i % 2 === 0 ? '#e3efda' : '#3a5436';
+      mCtx.fillRect(rngRange(rng, 0, w), rngRange(rng, 0, h), 1.5, rngRange(rng, 2, 6));
+    }
   }
 
   const map = new THREE.CanvasTexture(mapCanvas);
   map.colorSpace = THREE.SRGBColorSpace;
   map.wrapS = THREE.RepeatWrapping;
   map.wrapT = THREE.RepeatWrapping;
+  map.repeat.set(1, 2.2);
+  map.anisotropy = 4;
 
-  const bumpMap = new THREE.CanvasTexture(bumpCanvas);
+  const bumpMap = new THREE.CanvasTexture(heightCanvas);
   bumpMap.wrapS = THREE.RepeatWrapping;
   bumpMap.wrapT = THREE.RepeatWrapping;
+  bumpMap.repeat.set(1, 2.2);
 
-  const set: BotanicalTextureSet = { map, bumpMap };
+  const normalMap = heightCanvasToNormalTexture(heightCanvas, style === 'woody-bark' ? 3.0 : 2.1, 1, 2.2);
+
+  const roughnessMap = new THREE.CanvasTexture(roughCanvas);
+  roughnessMap.wrapS = THREE.RepeatWrapping;
+  roughnessMap.wrapT = THREE.RepeatWrapping;
+  roughnessMap.repeat.set(1, 2.2);
+
+  const set: BotanicalTextureSet = { map, bumpMap, normalMap, roughnessMap };
   textureSetCache.set(key, set);
   return set;
 }
@@ -638,196 +829,306 @@ export function createStemTextureSet(baseHex: string, seed: number): BotanicalTe
 // ==================== HOME TABLETOP & NATURAL WINDOW LIGHT TEXTURES ====================
 
 /**
- * Generates a realistic 1024x1024 light natural oak tabletop texture set (diffuse + bump).
+ * Generates a realistic 1024x1024 light natural oak tabletop PBR texture set
+ * (diffuse + Sobel normalMap + roughnessMap where pores/seams are matte and satin grain catches sunlight).
  */
 export function createOakWoodTextureSet(seed: number): BotanicalTextureSet {
-  const key = `home-oak:${seed & 15}`;
+  const key = `home-oak-v2:${seed & 15}`;
   const cached = textureSetCache.get(key);
   if (cached) return cached;
 
   const size = 1024;
-  const rng = createRng('homeOak', seed & 15);
+  const rng = createRng('homeOakV2', seed & 15);
   const [mapCanvas, mCtx] = makeCanvas(size, size);
-  const [bumpCanvas, bCtx] = makeCanvas(size, size);
+  const [heightCanvas, hCtx] = makeCanvas(size, size);
+  const [roughCanvas, rCtx] = makeCanvas(size, size);
 
-  // Warm sunlit natural honey-oak base (rich enough to show natural grain & window shadows!)
+  // Rich natural honey-oak base
   const baseGrad = mCtx.createLinearGradient(0, 0, size, 0);
-  baseGrad.addColorStop(0, '#c7a27c');
-  baseGrad.addColorStop(0.35, '#d2b08b');
-  baseGrad.addColorStop(0.7, '#c49d76');
-  baseGrad.addColorStop(1, '#cfa982');
+  baseGrad.addColorStop(0, '#c69f78');
+  baseGrad.addColorStop(0.35, '#d1ad87');
+  baseGrad.addColorStop(0.7, '#c29a72');
+  baseGrad.addColorStop(1, '#cea880');
   mCtx.fillStyle = baseGrad;
   mCtx.fillRect(0, 0, size, size);
 
-  bCtx.fillStyle = '#808080';
-  bCtx.fillRect(0, 0, size, size);
+  hCtx.fillStyle = '#888888';
+  hCtx.fillRect(0, 0, size, size);
+  // Satin oiled wood roughness base (~0.62)
+  rCtx.fillStyle = '#9f9f9f';
+  rCtx.fillRect(0, 0, size, size);
 
-  // Subtle wide plank tone variation (5 natural oak boards)
+  // 5 distinct natural solid-oak planks with beveled V-grooves
   const plankCount = 5;
   const plankH = size / plankCount;
   for (let p = 0; p < plankCount; p++) {
     const y0 = p * plankH;
-    const toneShift = rngRange(rng, -0.05, 0.05);
-    mCtx.fillStyle = toneShift >= 0 ? 'rgba(255, 246, 232, 0.22)' : 'rgba(148, 108, 72, 0.12)';
-    mCtx.globalAlpha = Math.abs(toneShift) * 9;
+    const toneShift = rngRange(rng, -0.06, 0.06);
+    mCtx.fillStyle = toneShift >= 0 ? 'rgba(255, 245, 228, 0.28)' : 'rgba(128, 86, 52, 0.16)';
+    mCtx.globalAlpha = Math.abs(toneShift) * 10;
     mCtx.fillRect(0, y0, size, plankH);
 
-    // Subtle board seam groove
-    if (p > 0) {
-      mCtx.globalAlpha = 0.22;
-      mCtx.fillStyle = '#9c7c5c';
-      mCtx.fillRect(0, y0 - 1, size, 2.2);
+    // Subtle board roughness variation
+    rCtx.globalAlpha = 0.25;
+    rCtx.fillStyle = p % 2 === 0 ? '#929292' : '#b2b2b2';
+    rCtx.fillRect(0, y0, size, plankH);
 
-      bCtx.globalAlpha = 0.65;
-      bCtx.fillStyle = '#2a2a2a';
-      bCtx.fillRect(0, y0 - 1.5, size, 3);
+    // Realistic beveled plank join groove
+    if (p > 0) {
+      mCtx.globalAlpha = 0.36;
+      mCtx.fillStyle = '#75563b';
+      mCtx.fillRect(0, y0 - 1.5, size, 3);
+      mCtx.globalAlpha = 0.18;
+      mCtx.fillStyle = '#f2dec4';
+      mCtx.fillRect(0, y0 + 1.5, size, 2);
+
+      hCtx.globalAlpha = 0.85;
+      hCtx.fillStyle = '#181818';
+      hCtx.fillRect(0, y0 - 2, size, 4);
+
+      rCtx.globalAlpha = 0.9;
+      rCtx.fillStyle = '#f2f2f2';
+      rCtx.fillRect(0, y0 - 2.5, size, 5);
     }
 
-    // Flowing organic oak grain fibers within each plank
-    const fiberCount = 68;
+    // Organic flowing oak earlywood/latewood grain lines
+    const fiberCount = 86;
     for (let f = 0; f < fiberCount; f++) {
-      const fy = y0 + rngRange(rng, 2, plankH - 2);
-      const waveAmp = rngRange(rng, 1.2, 6.5);
-      const waveFreq = rngRange(rng, 0.004, 0.012);
+      const fy = y0 + rngRange(rng, 3, plankH - 3);
+      const waveAmp = rngRange(rng, 1.2, 7.2);
+      const waveFreq = rngRange(rng, 0.004, 0.013);
       const phase = rngRange(rng, 0, Math.PI * 2);
       const isDark = f % 3 !== 0;
+      const lw = rngRange(rng, 0.9, 3.0);
 
-      mCtx.globalAlpha = rngRange(rng, 0.08, 0.22);
-      mCtx.strokeStyle = isDark ? '#8b6542' : '#ebd4b8';
-      mCtx.lineWidth = rngRange(rng, 0.8, 2.8);
+      mCtx.globalAlpha = rngRange(rng, 0.09, 0.24);
+      mCtx.strokeStyle = isDark ? '#8a6340' : '#ecd4b6';
+      mCtx.lineWidth = lw;
       mCtx.beginPath();
-      for (let x = 0; x <= size; x += 24) {
+      for (let x = 0; x <= size; x += 20) {
         const y = fy + Math.sin(x * waveFreq + phase) * waveAmp;
         if (x === 0) mCtx.moveTo(x, y);
         else mCtx.lineTo(x, y);
       }
       mCtx.stroke();
 
-      bCtx.globalAlpha = rngRange(rng, 0.06, 0.15);
-      bCtx.strokeStyle = isDark ? '#585858' : '#a8a8a8';
-      bCtx.lineWidth = rngRange(rng, 0.8, 2.2);
-      bCtx.beginPath();
-      for (let x = 0; x <= size; x += 24) {
+      hCtx.globalAlpha = rngRange(rng, 0.1, 0.24);
+      hCtx.strokeStyle = isDark ? '#4a4a4a' : '#bdbdbd';
+      hCtx.lineWidth = lw;
+      hCtx.beginPath();
+      for (let x = 0; x <= size; x += 20) {
         const y = fy + Math.sin(x * waveFreq + phase) * waveAmp;
-        if (x === 0) bCtx.moveTo(x, y);
-        else bCtx.lineTo(x, y);
+        if (x === 0) hCtx.moveTo(x, y);
+        else hCtx.lineTo(x, y);
       }
-      bCtx.stroke();
+      hCtx.stroke();
+
+      rCtx.globalAlpha = 0.18;
+      rCtx.strokeStyle = isDark ? '#d8d8d8' : '#7c7c7c';
+      rCtx.lineWidth = lw;
+      rCtx.beginPath();
+      for (let x = 0; x <= size; x += 20) {
+        const y = fy + Math.sin(x * waveFreq + phase) * waveAmp;
+        if (x === 0) rCtx.moveTo(x, y);
+        else rCtx.lineTo(x, y);
+      }
+      rCtx.stroke();
     }
 
-    // Occasional gentle oak cathedral ring / soft knot
+    // Authentic oak cathedral arches & occasional warm timber knot
     if (p % 2 === 0) {
-      const kx = rngRange(rng, 140, size - 140);
+      const kx = rngRange(rng, 160, size - 160);
       const ky = y0 + plankH * rngRange(rng, 0.3, 0.7);
-      for (let r = 1; r <= 5; r++) {
-        mCtx.globalAlpha = 0.08;
-        mCtx.strokeStyle = '#a07b58';
-        mCtx.lineWidth = 1.6;
+      for (let r = 1; r <= 7; r++) {
+        mCtx.globalAlpha = 0.12;
+        mCtx.strokeStyle = '#8b6542';
+        mCtx.lineWidth = 1.8;
         mCtx.beginPath();
-        mCtx.ellipse(kx, ky, r * 26, r * 5.2, 0, 0, Math.PI * 2);
+        mCtx.ellipse(kx, ky, r * 30, r * 5.8, 0, 0, Math.PI * 2);
         mCtx.stroke();
+
+        hCtx.globalAlpha = 0.14;
+        hCtx.strokeStyle = '#5a5a5a';
+        hCtx.lineWidth = 1.6;
+        hCtx.beginPath();
+        hCtx.ellipse(kx, ky, r * 30, r * 5.8, 0, 0, Math.PI * 2);
+        hCtx.stroke();
       }
     }
   }
 
-  // Fine horizontal oak pores
-  for (let i = 0; i < 650; i++) {
+  // Fine recessed open oak vessel pores (matte inside, catch directional grazing light!)
+  for (let i = 0; i < 950; i++) {
     const x = rngRange(rng, 0, size);
     const y = rngRange(rng, 0, size);
-    const len = rngRange(rng, 6, 22);
-    mCtx.globalAlpha = rngRange(rng, 0.05, 0.13);
-    mCtx.fillStyle = '#8f6c4b';
-    mCtx.fillRect(x, y, len, 1.1);
+    const len = rngRange(rng, 6, 24);
+    mCtx.globalAlpha = rngRange(rng, 0.08, 0.18);
+    mCtx.fillStyle = '#7c593a';
+    mCtx.fillRect(x, y, len, 1.3);
 
-    bCtx.globalAlpha = 0.14;
-    bCtx.fillStyle = '#484848';
-    bCtx.fillRect(x, y, len, 1.1);
+    hCtx.globalAlpha = 0.34;
+    hCtx.fillStyle = '#2c2c2c';
+    hCtx.fillRect(x, y, len, 1.3);
+
+    rCtx.globalAlpha = 0.45;
+    rCtx.fillStyle = '#ebebeb';
+    rCtx.fillRect(x, y, len, 1.5);
   }
 
   const map = new THREE.CanvasTexture(mapCanvas);
   map.colorSpace = THREE.SRGBColorSpace;
   map.wrapS = THREE.RepeatWrapping;
   map.wrapT = THREE.RepeatWrapping;
-  map.repeat.set(2.2, 2.2);
+  map.repeat.set(2.0, 2.0);
   map.anisotropy = 4;
 
-  const bumpMap = new THREE.CanvasTexture(bumpCanvas);
+  const bumpMap = new THREE.CanvasTexture(heightCanvas);
   bumpMap.wrapS = THREE.RepeatWrapping;
   bumpMap.wrapT = THREE.RepeatWrapping;
-  bumpMap.repeat.set(2.2, 2.2);
-  bumpMap.anisotropy = 4;
+  bumpMap.repeat.set(2.0, 2.0);
 
-  const set: BotanicalTextureSet = { map, bumpMap };
+  const normalMap = heightCanvasToNormalTexture(heightCanvas, 2.6, 2.0, 2.0);
+
+  const roughnessMap = new THREE.CanvasTexture(roughCanvas);
+  roughnessMap.wrapS = THREE.RepeatWrapping;
+  roughnessMap.wrapT = THREE.RepeatWrapping;
+  roughnessMap.repeat.set(2.0, 2.0);
+
+  const set: BotanicalTextureSet = { map, bumpMap, normalMap, roughnessMap };
   textureSetCache.set(key, set);
   return set;
 }
 
 /**
- * Generates a delicate woven oatmeal-linen round coaster/placemat texture set (diffuse + bump + alpha).
+ * Generates a plush, tactile 512x512 quilted soft linen cushion texture set
+ * (diffuse + Sobel normalMap + roughnessMap) with diamond quilting dimples,
+ * hand-stitched cotton seams, and coarse warm oatmeal linen slub weave!
  */
-export function createLinenPlacematTextureSet(seed: number): BotanicalTextureSet {
-  const key = `home-linen:${seed & 15}`;
+export function createQuiltedCushionTextureSet(seed: number): BotanicalTextureSet {
+  const key = `home-soft-cushion:${seed & 15}`;
   const cached = textureSetCache.get(key);
   if (cached) return cached;
 
   const size = 512;
-  const rng = createRng('homeLinen', seed & 15);
+  const rng = createRng('softCushion', seed & 15);
   const [mapCanvas, mCtx] = makeCanvas(size, size);
-  const [bumpCanvas, bCtx] = makeCanvas(size, size);
-  const [alphaCanvas, aCtx] = makeCanvas(size, size);
+  const [heightCanvas, hCtx] = makeCanvas(size, size);
+  const [roughCanvas, rCtx] = makeCanvas(size, size);
 
-  mCtx.fillStyle = '#e7ddcd';
+  // Warm cozy oatmeal-cream padded cotton-linen base
+  const radBase = mCtx.createRadialGradient(256, 256, 20, 256, 256, 260);
+  radBase.addColorStop(0, '#ddd2c1'); // slightly shaded center depression under vase
+  radBase.addColorStop(0.45, '#eae1d3');
+  radBase.addColorStop(0.88, '#efe7da');
+  radBase.addColorStop(1, '#d8ccba');
+  mCtx.fillStyle = radBase;
   mCtx.fillRect(0, 0, size, size);
-  bCtx.fillStyle = '#808080';
-  bCtx.fillRect(0, 0, size, size);
 
-  // Subtle woven linen warp & weft threads
-  const step = 4;
-  for (let i = 0; i < size; i += step) {
-    const shadeH = rngRange(rng, 0.08, 0.18);
-    mCtx.globalAlpha = shadeH;
-    mCtx.fillStyle = i % 8 === 0 ? '#bfb099' : '#f7f1e6';
+  hCtx.fillStyle = '#c8c8c8';
+  hCtx.fillRect(0, 0, size, size);
+  rCtx.fillStyle = '#e8e8e8'; // soft matte fabric
+  rCtx.fillRect(0, 0, size, size);
+
+  // 1. Tactile coarse woven linen warp & weft slub threads
+  const weaveStep = 4;
+  for (let i = 0; i < size; i += weaveStep) {
+    const slub = rngRange(rng, 0.06, 0.16);
+    mCtx.globalAlpha = slub;
+    mCtx.fillStyle = i % 8 === 0 ? '#bfb29d' : '#faf5ec';
     mCtx.fillRect(0, i, size, 1.8);
     mCtx.fillRect(i, 0, 1.8, size);
 
-    bCtx.globalAlpha = 0.24;
-    bCtx.fillStyle = i % 8 === 0 ? '#555555' : '#b2b2b2';
-    bCtx.fillRect(0, i, size, 1.8);
-    bCtx.fillRect(i, 0, 1.8, size);
+    hCtx.globalAlpha = 0.22;
+    hCtx.fillStyle = i % 8 === 0 ? '#787878' : '#e4e4e4';
+    hCtx.fillRect(0, i, size, 1.8);
+    hCtx.fillRect(i, 0, 1.8, size);
   }
 
-  // Soft stitched hem ring near outer edge
-  mCtx.globalAlpha = 0.28;
-  mCtx.strokeStyle = '#c5b69f';
-  mCtx.lineWidth = 2.5;
-  mCtx.setLineDash([7, 5]);
+  // Organic linen fiber specks (real unbleached cotton/linen slubs)
+  for (let i = 0; i < 420; i++) {
+    mCtx.globalAlpha = rngRange(rng, 0.08, 0.18);
+    mCtx.fillStyle = i % 2 === 0 ? '#a89a84' : '#ffffff';
+    const x = rngRange(rng, 0, size);
+    const y = rngRange(rng, 0, size);
+    if (i % 2 === 0) mCtx.fillRect(x, y, rngRange(rng, 4, 14), 1.4);
+    else mCtx.fillRect(x, y, 1.4, rngRange(rng, 4, 14));
+  }
+
+  // 2. Plush diamond quilted stitching channels (creases puffing the fabric into soft pillows!)
+  const gridSpacing = 74;
+  const drawQuiltChannel = (x0: number, y0: number, x1: number, y1: number) => {
+    // Soft shadow trough in heightmap -> normalMap makes every diamond puff up in 3D!
+    hCtx.save();
+    hCtx.filter = 'blur(4px)';
+    hCtx.globalAlpha = 0.62;
+    hCtx.strokeStyle = '#303030';
+    hCtx.lineWidth = 10;
+    hCtx.beginPath();
+    hCtx.moveTo(x0, y0);
+    hCtx.lineTo(x1, y1);
+    hCtx.stroke();
+    hCtx.restore();
+
+    // Subtle shaded crease in diffuse
+    mCtx.save();
+    mCtx.filter = 'blur(2.5px)';
+    mCtx.globalAlpha = 0.16;
+    mCtx.strokeStyle = '#9c8e79';
+    mCtx.lineWidth = 6;
+    mCtx.beginPath();
+    mCtx.moveTo(x0, y0);
+    mCtx.lineTo(x1, y1);
+    mCtx.stroke();
+    mCtx.restore();
+
+    // Crisp hand-sewn running thread stitches right inside the crease
+    mCtx.save();
+    mCtx.globalAlpha = 0.42;
+    mCtx.strokeStyle = '#b4a58f';
+    mCtx.lineWidth = 1.6;
+    mCtx.setLineDash([5, 4]);
+    mCtx.beginPath();
+    mCtx.moveTo(x0, y0);
+    mCtx.lineTo(x1, y1);
+    mCtx.stroke();
+    mCtx.setLineDash([]);
+    mCtx.restore();
+  };
+
+  for (let offset = -size; offset <= size * 2; offset += gridSpacing) {
+    drawQuiltChannel(offset, 0, offset + size, size);
+    drawQuiltChannel(offset, 0, offset - size, size);
+  }
+
+  // Concentric stitched border channel near outer cushion piping
+  hCtx.save();
+  hCtx.filter = 'blur(3px)';
+  hCtx.globalAlpha = 0.65;
+  hCtx.strokeStyle = '#282828';
+  hCtx.lineWidth = 9;
+  hCtx.beginPath();
+  hCtx.arc(256, 256, 224, 0, Math.PI * 2);
+  hCtx.stroke();
+  hCtx.restore();
+
+  mCtx.globalAlpha = 0.45;
+  mCtx.strokeStyle = '#aa9b85';
+  mCtx.lineWidth = 2;
+  mCtx.setLineDash([6, 4]);
   mCtx.beginPath();
   mCtx.arc(256, 256, 224, 0, Math.PI * 2);
   mCtx.stroke();
   mCtx.setLineDash([]);
 
-  // Soft circular alpha mask
-  aCtx.fillStyle = '#000000';
-  aCtx.fillRect(0, 0, size, size);
-  const aGrad = aCtx.createRadialGradient(256, 256, 225, 256, 256, 250);
-  aGrad.addColorStop(0, '#ffffff');
-  aGrad.addColorStop(0.85, '#ffffff');
-  aGrad.addColorStop(1, '#000000');
-  aCtx.fillStyle = aGrad;
-  aCtx.beginPath();
-  aCtx.arc(256, 256, 250, 0, Math.PI * 2);
-  aCtx.fill();
-
   const map = new THREE.CanvasTexture(mapCanvas);
   map.colorSpace = THREE.SRGBColorSpace;
   map.anisotropy = 4;
 
-  const bumpMap = new THREE.CanvasTexture(bumpCanvas);
-  bumpMap.anisotropy = 4;
+  const bumpMap = new THREE.CanvasTexture(heightCanvas);
+  const normalMap = heightCanvasToNormalTexture(heightCanvas, 3.2);
+  const roughnessMap = new THREE.CanvasTexture(roughCanvas);
 
-  const alphaMap = new THREE.CanvasTexture(alphaCanvas);
-
-  const set: BotanicalTextureSet = { map, bumpMap, alphaMap };
+  const set: BotanicalTextureSet = { map, bumpMap, normalMap, roughnessMap };
   textureSetCache.set(key, set);
   return set;
 }

@@ -3,8 +3,8 @@ import { MOOD_MAP } from '../data/catalog';
 import { createRng, rngRange } from './procedural/prng';
 import {
   createBokehTexture,
-  createLinenPlacematTextureSet,
   createOakWoodTextureSet,
+  createQuiltedCushionTextureSet,
   createSoftShadowTexture,
   createSunlitPlasterWallTexture,
   createWindowGoboTexture,
@@ -34,6 +34,75 @@ interface DustMote {
   phase: number;
 }
 
+const TABLE_SURFACE_Y = -0.055;
+
+/**
+ * Builds a solid oak tabletop with a smooth bullnose rounded edge and clean planar top-down UVs
+ * so wood planks run straight across the surface with zero radial UV distortion.
+ */
+function createBeveledOakTableGeometry(radius: number, thickness: number): THREE.BufferGeometry {
+  const bevel = 0.045;
+  const pts: THREE.Vector2[] = [
+    new THREE.Vector2(0.001, -thickness),
+    new THREE.Vector2(radius - bevel, -thickness),
+    new THREE.Vector2(radius, -thickness + bevel * 0.65),
+    new THREE.Vector2(radius, -bevel),
+    new THREE.Vector2(radius - bevel * 0.35, -bevel * 0.25),
+    new THREE.Vector2(radius - bevel, 0),
+    new THREE.Vector2(0.001, 0),
+  ];
+  const geom = new THREE.LatheGeometry(pts, 72);
+  const pos = geom.attributes.position;
+  const uv = geom.attributes.uv;
+  const span = radius * 2;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const z = pos.getZ(i);
+    uv.setXY(i, x / span + 0.5, z / span + 0.5);
+  }
+  uv.needsUpdate = true;
+  geom.computeVertexNormals();
+  return geom;
+}
+
+/**
+ * Builds a 3D plump quilted soft cushion pad that rests on the oak table (y = TABLE_SURFACE_Y),
+ * pillows smoothly up around its rounded edge (y = +0.036), and gently dimples down to y = 0.0
+ * under the vase's weight!
+ */
+function createSoftCushionGeometry(radius: number): THREE.BufferGeometry {
+  // Profile from center (r=0) -> vase depression -> plush pillowed outer rim -> tucked underside
+  const profileKnots: Array<[number, number]> = [
+    [0.001, -0.002],          // Softly compressed under vase base (sits flush at y=0)
+    [radius * 0.26, 0.001],   // Inner vase footprint
+    [radius * 0.44, 0.014],   // Gentle fabric rise right outside vase base
+    [radius * 0.68, 0.034],   // Plump quilted shoulder
+    [radius * 0.86, 0.038],   // Fullest pillow crown
+    [radius * 0.96, 0.024],   // Softly rounded upper tuck
+    [radius * 1.0, 0.0],      // Cushion waist seam
+    [radius * 0.97, -0.028],  // Rounded lower tuck
+    [radius * 0.88, TABLE_SURFACE_Y + 0.002], // Meets oak table cleanly
+    [0.001, TABLE_SURFACE_Y + 0.002],
+  ];
+
+  const spline = new THREE.SplineCurve(profileKnots.map(([r, y]) => new THREE.Vector2(r, y)));
+  const sampled = spline.getPoints(44);
+  const geom = new THREE.LatheGeometry(sampled, 72);
+
+  // Top-down planar UV projection so diamond quilting & linen weave stay perfectly undistorted!
+  const pos = geom.attributes.position;
+  const uv = geom.attributes.uv;
+  const span = radius * 2.04;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const z = pos.getZ(i);
+    uv.setXY(i, x / span + 0.5, z / span + 0.5);
+  }
+  uv.needsUpdate = true;
+  geom.computeVertexNormals();
+  return geom;
+}
+
 export class StageManager {
   private scene: THREE.Scene;
   private bouquetSeed: number;
@@ -46,7 +115,8 @@ export class StageManager {
 
   private roomWallMesh: THREE.Mesh;
   private tableTopMesh: THREE.Mesh;
-  private linenCoasterMesh: THREE.Mesh;
+  private cushionMesh: THREE.Mesh;
+  private cushionPipingMesh: THREE.Mesh;
   private shadowDisc: THREE.Mesh;
 
   private petals: FloatingPetal[] = [];
@@ -59,13 +129,11 @@ export class StageManager {
     this.bouquetSeed = bouquetSeed;
 
     // 1. Natural Home Window Daylight Rig
-    // Cool-warm sky light from window above + warm oak bounce light from the table below
-    this.hemiLight = new THREE.HemisphereLight('#fffdf8', '#dcc1a2', 1.02);
+    this.hemiLight = new THREE.HemisphereLight('#fffdf8', '#c4a07d', 0.72);
     this.scene.add(this.hemiLight);
 
-    // Primary angled sunlight streaming through a side window, casting crisp-feathered floral shadows onto the oak table
-    this.keyLight = new THREE.DirectionalLight('#fff5e4', 1.55);
-    this.keyLight.position.set(4.6, 6.0, 3.6);
+    this.keyLight = new THREE.DirectionalLight('#fff4e0', 1.78);
+    this.keyLight.position.set(4.6, 5.8, 3.6);
     this.keyLight.castShadow = true;
     this.keyLight.shadow.mapSize.set(2048, 2048);
     this.keyLight.shadow.camera.near = 1.0;
@@ -75,81 +143,94 @@ export class StageManager {
     this.keyLight.shadow.camera.right = d;
     this.keyLight.shadow.camera.top = d;
     this.keyLight.shadow.camera.bottom = -d;
-    this.keyLight.shadow.bias = -0.0004;
-    this.keyLight.shadow.radius = 3.5;
+    this.keyLight.shadow.bias = -0.00035;
+    this.keyLight.shadow.radius = 3.2;
     this.scene.add(this.keyLight);
 
-    // Window-mullion & leafy dappled sunbeam gobo projected softly across the wooden table & vase
-    this.windowSpot = new THREE.SpotLight('#fff6e5', 18, 22, Math.PI * 0.27, 0.55, 1.1);
+    this.windowSpot = new THREE.SpotLight('#fff6e5', 15, 22, Math.PI * 0.27, 0.55, 1.1);
     this.windowSpot.position.set(5.4, 6.8, 4.2);
     this.windowSpot.target.position.set(-0.3, 0.4, -0.3);
     this.windowSpot.map = createWindowGoboTexture(bouquetSeed);
     this.scene.add(this.windowSpot);
     this.scene.add(this.windowSpot.target);
 
-    // Gentle daylight rim from opposite room window bounce
-    this.rimLight = new THREE.DirectionalLight('#f8e8dc', 0.62);
+    this.rimLight = new THREE.DirectionalLight('#f8e8dc', 0.58);
     this.rimLight.position.set(-4.6, 4.2, -3.4);
     this.scene.add(this.rimLight);
 
-    // Soft interior room bounce fill
-    this.fillLight = new THREE.DirectionalLight('#fffbf5', 0.36);
+    this.fillLight = new THREE.DirectionalLight('#fffbf5', 0.32);
     this.fillLight.position.set(-3.0, 2.2, 4.0);
     this.scene.add(this.fillLight);
 
-    // 2. Cozy Sunlit Home Oak Tabletop (round table works seamlessly from all 360° orbit angles!)
+    // 2. Solid Beveled Natural Oak Tabletop (with Sobel normalMap + roughnessMap!)
     const woodTex = createOakWoodTextureSet(bouquetSeed);
     const woodMat = new THREE.MeshPhysicalMaterial({
       map: woodTex.map,
-      bumpMap: woodTex.bumpMap,
-      bumpScale: 0.014,
-      roughness: 0.72,
+      normalMap: woodTex.normalMap,
+      normalScale: new THREE.Vector2(0.75, 0.75),
+      roughnessMap: woodTex.roughnessMap,
+      roughness: 0.78,
       metalness: 0.0,
-      clearcoat: 0.08,
-      clearcoatRoughness: 0.65,
+      clearcoat: 0.14,
+      clearcoatRoughness: 0.55,
     });
-    const tableGeom = new THREE.CylinderGeometry(5.8, 5.65, 0.22, 64);
+    const tableGeom = createBeveledOakTableGeometry(5.8, 0.24);
     this.tableTopMesh = new THREE.Mesh(tableGeom, woodMat);
-    // Top surface sits flush at y = 0.0 so every vase rests naturally on the oak wood!
-    this.tableTopMesh.position.y = -0.11;
+    this.tableTopMesh.position.y = TABLE_SURFACE_Y;
     this.tableTopMesh.receiveShadow = true;
     this.scene.add(this.tableTopMesh);
 
-    // Subtle woven oatmeal-linen round coaster/placemat under the vase
-    const linenTex = createLinenPlacematTextureSet(bouquetSeed);
-    const linenMat = new THREE.MeshPhysicalMaterial({
-      map: linenTex.map,
-      bumpMap: linenTex.bumpMap,
-      bumpScale: 0.012,
-      alphaMap: linenTex.alphaMap,
-      transparent: true,
+    // 3. 3D Sculpted Soft Quilted Linen Cushion Pad (软垫) resting on the table & dimpling under the vase!
+    const cushionRadius = 1.08;
+    const cushionTex = createQuiltedCushionTextureSet(bouquetSeed);
+    const cushionMat = new THREE.MeshPhysicalMaterial({
+      map: cushionTex.map,
+      normalMap: cushionTex.normalMap,
+      normalScale: new THREE.Vector2(0.95, 0.95),
+      roughnessMap: cushionTex.roughnessMap,
       roughness: 0.92,
       metalness: 0.0,
-      sheen: 0.25,
-      sheenColor: new THREE.Color('#fff9ee'),
-      depthWrite: false,
+      sheen: 0.62,
+      sheenRoughness: 0.82,
+      sheenColor: new THREE.Color('#fffaf0'),
     });
-    this.linenCoasterMesh = new THREE.Mesh(new THREE.PlaneGeometry(2.35, 2.35), linenMat);
-    this.linenCoasterMesh.rotation.x = -Math.PI / 2;
-    this.linenCoasterMesh.position.y = 0.002;
-    this.linenCoasterMesh.receiveShadow = true;
-    this.scene.add(this.linenCoasterMesh);
+    this.cushionMesh = new THREE.Mesh(createSoftCushionGeometry(cushionRadius), cushionMat);
+    this.cushionMesh.castShadow = true;
+    this.cushionMesh.receiveShadow = true;
+    this.scene.add(this.cushionMesh);
 
-    // Grounded soft contact shadow directly beneath the vase base
+    // Stitched fabric piping cord wrapping neatly around the soft cushion's waist seam
+    const pipingMat = new THREE.MeshPhysicalMaterial({
+      color: '#d8cbb8',
+      roughness: 0.9,
+      sheen: 0.5,
+      sheenColor: new THREE.Color('#fff9ee'),
+    });
+    this.cushionPipingMesh = new THREE.Mesh(
+      new THREE.TorusGeometry(cushionRadius * 0.995, 0.015, 12, 72),
+      pipingMat
+    );
+    this.cushionPipingMesh.rotation.x = Math.PI / 2;
+    this.cushionPipingMesh.position.y = -0.002;
+    this.cushionPipingMesh.castShadow = true;
+    this.cushionPipingMesh.receiveShadow = true;
+    this.scene.add(this.cushionPipingMesh);
+
+    // Soft ambient-occlusion shadow ring tucked in the cushion depression right beneath the vase foot
     this.shadowDisc = new THREE.Mesh(
-      new THREE.PlaneGeometry(1.75, 1.75),
+      new THREE.PlaneGeometry(1.18, 1.18),
       new THREE.MeshBasicMaterial({
         map: createSoftShadowTexture(),
         transparent: true,
-        opacity: 0.78,
+        opacity: 0.72,
         depthWrite: false,
       })
     );
     this.shadowDisc.rotation.x = -Math.PI / 2;
-    this.shadowDisc.position.y = 0.004;
+    this.shadowDisc.position.y = 0.002;
     this.scene.add(this.shadowDisc);
 
-    // 3. Seamless Sunlit Home Plaster Room Backdrop (wraps 360° smoothly behind the table)
+    // 4. Seamless Sunlit Home Plaster Room Backdrop
     const wallGeom = new THREE.CylinderGeometry(14.5, 14.5, 18, 48, 1, true);
     const wallMat = new THREE.MeshBasicMaterial({
       side: THREE.BackSide,
@@ -159,7 +240,7 @@ export class StageManager {
     this.roomWallMesh.position.y = 5.2;
     this.scene.add(this.roomWallMesh);
 
-    // 4. Floating Golden Sunbeam Dust Motes & Delicate Drifting Petals
+    // 5. Floating Golden Sunbeam Dust Motes & Delicate Drifting Petals
     this.initDustMotes(bouquetSeed);
     this.initPetals(bouquetSeed);
     this.scene.add(this.moteGroup);
@@ -169,14 +250,14 @@ export class StageManager {
   private initDustMotes(seed: number): void {
     const rng = createRng('sunMotes', seed);
     const tex = createBokehTexture();
-    const count = 22;
+    const count = 20;
 
     for (let i = 0; i < count; i++) {
       const mat = new THREE.SpriteMaterial({
         map: tex,
         color: '#fff6de',
         transparent: true,
-        opacity: rngRange(rng, 0.25, 0.58),
+        opacity: rngRange(rng, 0.18, 0.36),
         depthWrite: false,
         blending: THREE.AdditiveBlending,
       });
@@ -184,7 +265,7 @@ export class StageManager {
       const baseX = rngRange(rng, -2.6, 2.8);
       const baseY = rngRange(rng, 0.55, 3.9);
       const baseZ = rngRange(rng, -1.8, 1.8);
-      const size = rngRange(rng, 0.02, 0.048);
+      const size = rngRange(rng, 0.02, 0.046);
       sprite.position.set(baseX, baseY, baseZ);
       sprite.scale.set(size, size, 1);
       this.moteGroup.add(sprite);
@@ -215,7 +296,7 @@ export class StageManager {
       const mat = new THREE.MeshBasicMaterial({
         color: '#f8b9cb',
         transparent: true,
-        opacity: rngRange(rng, 0.28, 0.52),
+        opacity: rngRange(rng, 0.26, 0.48),
         side: THREE.DoubleSide,
         depthWrite: false,
       });
@@ -244,7 +325,6 @@ export class StageManager {
   public applyMood(moodId: MoodId): void {
     const mood = MOOD_MAP[moodId];
 
-    // Update sunlit plaster room backdrop & matching atmospheric fog so far table edge blends softly
     const wallTex = createSunlitPlasterWallTexture(
       mood.bgInner,
       mood.bgOuter,
@@ -261,21 +341,18 @@ export class StageManager {
     this.scene.background = fogColor;
     this.scene.fog = new THREE.Fog(fogColor, 7.5, 16.5);
 
-    // Adjust natural sunlight & home lighting feel per Mood (daylight vs golden hour vs cozy evening lamp)
     this.keyLight.color.set(mood.isDark ? '#ffdfa8' : mood.lightTint);
     this.rimLight.color.set(mood.rimTint);
 
     if (mood.isDark) {
-      // Cozy evening home room with warm golden table lamp pooling over the oak table
-      this.hemiLight.intensity = 0.45;
+      this.hemiLight.intensity = 0.42;
       this.hemiLight.groundColor.set('#4a3c30');
-      this.keyLight.intensity = 1.65;
+      this.keyLight.intensity = 1.68;
       this.windowSpot.color.set('#ffd996');
       this.windowSpot.intensity = 24;
       this.rimLight.intensity = 0.72;
       this.scene.environmentIntensity = 0.24;
     } else {
-      // Bright airy natural daylight streaming through a home window with evocative warm-shadow contrast
       this.hemiLight.intensity = 0.72;
       this.hemiLight.groundColor.set('#c4a07d');
       this.keyLight.intensity = 1.78;
@@ -285,16 +362,18 @@ export class StageManager {
       this.scene.environmentIntensity = 0.38;
     }
 
-    // Subtle oak table tint shift so evening lamp feels warmer & daylight feels crisp
     const tableMat = this.tableTopMesh.material as THREE.MeshPhysicalMaterial;
     tableMat.color.set(mood.isDark ? '#a8927c' : '#ffffff');
 
-    const linenMat = this.linenCoasterMesh.material as THREE.MeshPhysicalMaterial;
-    linenMat.color.set(mood.isDark ? '#c4b6a4' : '#ffffff');
+    const cushionMat = this.cushionMesh.material as THREE.MeshPhysicalMaterial;
+    cushionMat.color.set(mood.isDark ? '#c6b8a6' : '#ffffff');
+
+    const pipingMat = this.cushionPipingMesh.material as THREE.MeshPhysicalMaterial;
+    pipingMat.color.set(mood.isDark ? '#a89a88' : '#d8cbb8');
 
     this.dustMotes.forEach((m) => {
       m.sprite.material.color.set(mood.isDark ? '#ffe4a8' : '#fff8e2');
-      m.sprite.material.opacity = mood.isDark ? 0.38 : 0.24;
+      m.sprite.material.opacity = mood.isDark ? 0.36 : 0.22;
     });
 
     this.petals.forEach((p, idx) => {
