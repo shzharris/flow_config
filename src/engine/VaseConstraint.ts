@@ -1,0 +1,534 @@
+import * as THREE from 'three';
+import { ASSET_MAP } from '../data/catalog';
+import { createRng } from './procedural/prng';
+import type {
+  AssetId,
+  StemInstance,
+  StemPose,
+  VaseGeometryProfile,
+  VaseId,
+} from '../types/bouquet';
+
+const TWO_PI = Math.PI * 2;
+const STEM_CLEARANCE = 0.032;
+const OUTER_CLEARANCE = 0.055;
+
+function clamp(v: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, v));
+}
+
+export function wrapAngle(a: number): number {
+  const r = a % TWO_PI;
+  return r < 0 ? r + TWO_PI : r;
+}
+
+/**
+ * Piecewise linear interpolation over (y, radius) profile knots.
+ */
+function sampleProfile(knots: ReadonlyArray<readonly [number, number]>, y: number): number {
+  if (y <= knots[0][0]) return knots[0][1];
+  const last = knots[knots.length - 1];
+  if (y >= last[0]) return last[1];
+  for (let i = 0; i < knots.length - 1; i++) {
+    const [y0, r0] = knots[i];
+    const [y1, r1] = knots[i + 1];
+    if (y >= y0 && y <= y1) {
+      const t = (y - y0) / Math.max(1e-5, y1 - y0);
+      return r0 + (r1 - r0) * t;
+    }
+  }
+  return last[1];
+}
+
+// Shared lathe profiles (outer wall) so geometry & constraint solver stay 100% in sync!
+export const VASE_OUTER_KNOTS: Record<VaseId, ReadonlyArray<readonly [number, number]>> = {
+  'pink-bulbous': [
+    [0.0, 0.34],
+    [0.06, 0.44],
+    [0.24, 0.62],
+    [0.52, 0.72],
+    [0.82, 0.67],
+    [1.06, 0.47],
+    [1.24, 0.25],
+    [1.46, 0.22],
+    [1.60, 0.27],
+  ],
+  'drip-cylinder': [
+    [0.0, 0.43],
+    [0.08, 0.46],
+    [0.45, 0.46],
+    [1.0, 0.47],
+    [1.42, 0.48],
+    [1.54, 0.49],
+  ],
+  'mason-jar': [
+    [0.0, 0.44],
+    [0.08, 0.50],
+    [0.32, 0.53],
+    [0.92, 0.53],
+    [1.14, 0.47],
+    [1.28, 0.36],
+    [1.44, 0.37],
+    [1.48, 0.39],
+  ],
+  'blue-bowl': [
+    [0.0, 0.42],
+    [0.08, 0.58],
+    [0.26, 0.74],
+    [0.48, 0.80],
+    [0.64, 0.74],
+    [0.72, 0.69],
+  ],
+};
+
+function makeInnerProfile(
+  outerKnots: ReadonlyArray<readonly [number, number]>,
+  wallThickness: number
+): (y: number) => number {
+  return (y: number) => Math.max(0.08, sampleProfile(outerKnots, y) - wallThickness);
+}
+
+function makeOuterProfile(
+  outerKnots: ReadonlyArray<readonly [number, number]>
+): (y: number) => number {
+  return (y: number) => sampleProfile(outerKnots, y);
+}
+
+export const VASE_PROFILES: Record<VaseId, VaseGeometryProfile> = {
+  'pink-bulbous': {
+    id: 'pink-bulbous',
+    neckY: 1.58,
+    neckRadius: 0.19,
+    bottomY: 0.08,
+    waterLevel: 0.95,
+    mouthType: 'narrow',
+    anchorMode: 'neck',
+    kenzanHeight: 0,
+    kenzanRadius: 0.19,
+    maxTilt: 0.78,
+    minHeight: 0.52,
+    maxHeight: 2.35,
+    defaultHeight: 1.48,
+    isTransparent: false,
+    innerRadiusAt: makeInnerProfile(VASE_OUTER_KNOTS['pink-bulbous'], 0.045),
+    outerRadiusAt: makeOuterProfile(VASE_OUTER_KNOTS['pink-bulbous']),
+  },
+  'drip-cylinder': {
+    id: 'drip-cylinder',
+    neckY: 1.52,
+    neckRadius: 0.41,
+    bottomY: 0.09,
+    waterLevel: 1.0,
+    mouthType: 'medium',
+    anchorMode: 'neck',
+    kenzanHeight: 0,
+    kenzanRadius: 0.41,
+    maxTilt: 0.88,
+    minHeight: 0.52,
+    maxHeight: 2.35,
+    defaultHeight: 1.45,
+    isTransparent: false,
+    innerRadiusAt: makeInnerProfile(VASE_OUTER_KNOTS['drip-cylinder'], 0.05),
+    outerRadiusAt: makeOuterProfile(VASE_OUTER_KNOTS['drip-cylinder']),
+  },
+  'mason-jar': {
+    id: 'mason-jar',
+    neckY: 1.46,
+    neckRadius: 0.31,
+    bottomY: 0.07,
+    waterLevel: 1.02,
+    mouthType: 'medium',
+    anchorMode: 'neck',
+    kenzanHeight: 0,
+    kenzanRadius: 0.31,
+    maxTilt: 0.86,
+    minHeight: 0.50,
+    maxHeight: 2.30,
+    defaultHeight: 1.42,
+    isTransparent: true,
+    innerRadiusAt: makeInnerProfile(VASE_OUTER_KNOTS['mason-jar'], 0.036),
+    outerRadiusAt: makeOuterProfile(VASE_OUTER_KNOTS['mason-jar']),
+  },
+  'blue-bowl': {
+    id: 'blue-bowl',
+    neckY: 0.71,
+    neckRadius: 0.62,
+    bottomY: 0.09,
+    waterLevel: 0.50,
+    mouthType: 'wide',
+    anchorMode: 'kenzan',
+    kenzanHeight: 0.06,
+    kenzanRadius: 0.34,
+    maxTilt: 1.18,
+    minHeight: 0.75,
+    maxHeight: 2.45,
+    defaultHeight: 1.55,
+    isTransparent: false,
+    innerRadiusAt: makeInnerProfile(VASE_OUTER_KNOTS['blue-bowl'], 0.055),
+    outerRadiusAt: makeOuterProfile(VASE_OUTER_KNOTS['blue-bowl']),
+  },
+};
+
+export function getAnchorPivot(pose: StemPose, vase: VaseGeometryProfile): THREE.Vector3 {
+  const usableR =
+    vase.anchorMode === 'kenzan'
+      ? Math.max(0.05, vase.kenzanRadius - STEM_CLEARANCE)
+      : Math.max(0.05, vase.neckRadius - STEM_CLEARANCE);
+  const r = clamp(pose.anchorR, 0, 1) * usableR;
+  const x = Math.cos(pose.anchorTheta) * r;
+  const z = Math.sin(pose.anchorTheta) * r;
+  const y = vase.anchorMode === 'kenzan' ? vase.bottomY + vase.kenzanHeight : vase.neckY;
+  return new THREE.Vector3(x, y, z);
+}
+
+/**
+ * Computes the maximum physically valid tilt angle (radians) at a given anchor & azimuth
+ * so that:
+ * - In 'neck' mode: the underwater stem descending from neckY to bottomY stays strictly inside innerRadiusAt(y).
+ * - In 'kenzan' mode: the stem ascending from kenzan clears the bowl rim inside neckRadius.
+ */
+export function computeMaxAllowedTilt(
+  anchorR: number,
+  anchorTheta: number,
+  azimuth: number,
+  vase: VaseGeometryProfile
+): number {
+  const usableR =
+    vase.anchorMode === 'kenzan'
+      ? Math.max(0.05, vase.kenzanRadius - STEM_CLEARANCE)
+      : Math.max(0.05, vase.neckRadius - STEM_CLEARANCE);
+  const r = clamp(anchorR, 0, 1) * usableR;
+  const ax = Math.cos(anchorTheta) * r;
+  const az = Math.sin(anchorTheta) * r;
+  const dx = Math.cos(azimuth);
+  const dz = Math.sin(azimuth);
+
+  let maxTan = Math.tan(vase.maxTilt);
+
+  if (vase.anchorMode === 'neck') {
+    // Stem descends below neckY along (-dx * tan(tilt), -1, -dz * tan(tilt))
+    const samples = 10;
+    const minY = vase.bottomY + 0.04;
+    for (let i = 1; i <= samples; i++) {
+      const y = vase.neckY - ((vase.neckY - minY) * i) / samples;
+      const dy = vase.neckY - y;
+      const allowedR = Math.max(0.04, vase.innerRadiusAt(y) - STEM_CLEARANCE);
+      // Solve |a - s * d|^2 <= allowedR^2 where s = dy * tan(tilt)
+      // s^2 - 2*(a·d)*s + (|a|^2 - allowedR^2) <= 0
+      const aDotD = ax * dx + az * dz;
+      const aSq = ax * ax + az * az;
+      const disc = aDotD * aDotD - (aSq - allowedR * allowedR);
+      if (disc <= 0) {
+        maxTan = Math.min(maxTan, 0.05);
+      } else {
+        const maxS = aDotD + Math.sqrt(disc);
+        const tanLimit = Math.max(0.04, maxS / Math.max(0.05, dy));
+        maxTan = Math.min(maxTan, tanLimit);
+      }
+    }
+    // Also ensure rim clearance right at neck when stem rises slightly
+    const neckAllowed = Math.max(0.05, vase.neckRadius - STEM_CLEARANCE * 0.6);
+    if (r > neckAllowed) {
+      maxTan = Math.min(maxTan, 0.35);
+    }
+  } else {
+    // Kenzan mode: stem rises from kenzanY through rim at neckY along (+dx * tan(tilt), +1, +dz * tan(tilt))
+    const kenzanY = vase.bottomY + vase.kenzanHeight;
+    const dy = Math.max(0.1, vase.neckY - kenzanY);
+    const rimR = Math.max(0.08, vase.neckRadius - STEM_CLEARANCE);
+    // Solve |a + s * d|^2 <= rimR^2 where s = dy * tan(tilt)
+    const aDotD = ax * dx + az * dz;
+    const aSq = ax * ax + az * az;
+    const disc = aDotD * aDotD - (aSq - rimR * rimR);
+    if (disc > 0) {
+      const maxS = -aDotD + Math.sqrt(disc);
+      const tanLimit = Math.max(0.15, maxS / dy);
+      maxTan = Math.min(maxTan, tanLimit);
+    }
+  }
+
+  return clamp(Math.atan(maxTan), 0.05, vase.maxTilt);
+}
+
+/**
+ * Non-destructive resolver: computes the physically valid `resolved` pose for `vase`
+ * from the user's `desired` intent pose without mutating `desired`.
+ */
+export function resolveStemPose(
+  desired: StemPose,
+  assetId: AssetId,
+  vase: VaseGeometryProfile
+): StemPose {
+  const asset = ASSET_MAP[assetId];
+  const anchorR = clamp(Number.isFinite(desired.anchorR) ? desired.anchorR : 0.3, 0, 1);
+  const anchorTheta = wrapAngle(Number.isFinite(desired.anchorTheta) ? desired.anchorTheta : 0);
+  const azimuth = wrapAngle(Number.isFinite(desired.azimuth) ? desired.azimuth : anchorTheta);
+  const maxTilt = computeMaxAllowedTilt(anchorR, anchorTheta, azimuth, vase);
+  const tilt = clamp(Number.isFinite(desired.tilt) ? desired.tilt : 0.25, 0.0, maxTilt);
+
+  // Height adapts smoothly when moving between deep vase (neck) and low bowl (kenzan)
+  const height = clamp(
+    Number.isFinite(desired.height) ? desired.height : vase.defaultHeight,
+    vase.minHeight,
+    vase.maxHeight
+  );
+  const bend = clamp(
+    Number.isFinite(desired.bend) ? desired.bend : asset.defaultBend,
+    -0.25,
+    asset.maxBend
+  );
+  const roll = wrapAngle(Number.isFinite(desired.roll) ? desired.roll : 0);
+  const maxPalette = Math.max(0, asset.palettes.length - 1);
+  const colorShift = clamp(Math.round(desired.colorShift || 0), 0, maxPalette);
+
+  return {
+    anchorR,
+    anchorTheta,
+    height,
+    tilt,
+    azimuth,
+    bend,
+    roll,
+    colorShift,
+  };
+}
+
+export interface StemCurveResult {
+  curve: THREE.CatmullRomCurve3;
+  pivot: THREE.Vector3;
+  bottomPoint: THREE.Vector3;
+  headPosition: THREE.Vector3;
+  headTangent: THREE.Vector3;
+  leanDir: THREE.Vector3;
+  /** Normalized parameter t in [0, 1] along curve corresponding to the pivot */
+  pivotT: number;
+}
+
+/**
+ * Builds the complete 3D stem curve from submerged bottom tip -> pivot -> arched upper stem -> flower head,
+ * enforcing both inner-wall containment below neckY and outer-wall pushout for drooping/bent stems.
+ */
+export function buildStemCurve(
+  resolved: StemPose,
+  assetId: AssetId,
+  vase: VaseGeometryProfile
+): StemCurveResult {
+  const asset = ASSET_MAP[assetId];
+  const pivot = getAnchorPivot(resolved, vase);
+
+  const sinT = Math.sin(resolved.tilt);
+  const cosT = Math.cos(resolved.tilt);
+  const leanX = Math.cos(resolved.azimuth);
+  const leanZ = Math.sin(resolved.azimuth);
+  const leanDir = new THREE.Vector3(leanX, 0, leanZ);
+
+  const axisDir = new THREE.Vector3(leanX * sinT, cosT, leanZ * sinT).normalize();
+  const points: THREE.Vector3[] = [];
+
+  // 1. Underwater / inside-vase segment
+  let bottomPoint: THREE.Vector3;
+  if (vase.anchorMode === 'neck') {
+    const targetBottomY = vase.bottomY + 0.04;
+    const dyTotal = Math.max(0.12, pivot.y - targetBottomY);
+    const subSteps = 3;
+    const tanTilt = Math.tan(resolved.tilt);
+
+    const subPoints: THREE.Vector3[] = [];
+    for (let i = subSteps; i >= 1; i--) {
+      const frac = i / subSteps;
+      const y = pivot.y - dyTotal * frac;
+      let x = pivot.x - leanX * tanTilt * (dyTotal * frac);
+      let z = pivot.z - leanZ * tanTilt * (dyTotal * frac);
+      // Secondary clamp strictly inside inner wall
+      const maxR = Math.max(0.03, vase.innerRadiusAt(y) - STEM_CLEARANCE);
+      const r = Math.hypot(x, z);
+      if (r > maxR && r > 1e-5) {
+        const s = maxR / r;
+        x *= s;
+        z *= s;
+      }
+      subPoints.push(new THREE.Vector3(x, y, z));
+    }
+    bottomPoint = subPoints[0].clone();
+    points.push(...subPoints);
+  } else {
+    // Kenzan mode: short base seated right into the kenzan pin bed
+    bottomPoint = new THREE.Vector3(pivot.x, vase.bottomY + 0.02, pivot.z);
+    points.push(bottomPoint);
+  }
+
+  const pivotIdx = points.length;
+  points.push(pivot.clone());
+
+  // 2. Exposed upper stem with graceful parabolic arch / droop
+  const upperSteps = 7;
+  const L = resolved.height;
+  const bend = resolved.bend;
+
+  for (let i = 1; i <= upperSteps; i++) {
+    const t = i / upperSteps;
+    // Base straight extension along axisDir
+    const p = pivot.clone().addScaledVector(axisDir, L * t);
+
+    // Natural gravity/arch bend increases quadratically along stem
+    const bendQuad = t * t;
+    const droopStrength = asset.isDrooping ? 1.15 : 0.62;
+    const outwardArc = bend * L * 0.42 * bendQuad;
+    const gravityDrop = Math.max(0, bend) * L * droopStrength * Math.pow(t, 2.3);
+
+    p.x += leanX * outwardArc;
+    p.z += leanZ * outwardArc;
+    p.y -= gravityDrop;
+
+    // Prevent drooping ivy / high-bend stems from penetrating the table floor
+    if (p.y < 0.08) {
+      p.y = 0.08;
+    }
+
+    // Outer vase envelope pushout: any upper stem point descending near/below rim
+    // is pushed radially outward so it drapes smoothly OVER the vase belly, never piercing it!
+    if (p.y <= vase.neckY + 0.08 && t > 0.12) {
+      const outerR = vase.outerRadiusAt(p.y) + OUTER_CLEARANCE;
+      const hr = Math.hypot(p.x, p.z);
+      if (hr < outerR) {
+        const dirX = hr > 1e-4 ? p.x / hr : leanX;
+        const dirZ = hr > 1e-4 ? p.z / hr : leanZ;
+        // Blend smoothly near the rim so the stem curves over the lip
+        if (vase.anchorMode === 'neck' && p.y > vase.neckY - 0.05) {
+          p.y = Math.max(p.y, vase.neckY + 0.03);
+        } else {
+          p.x = dirX * outerR;
+          p.z = dirZ * outerR;
+        }
+      }
+    }
+
+    points.push(p);
+  }
+
+  const curve = new THREE.CatmullRomCurve3(points, false, 'catmullrom', 0.35);
+  const headPosition = points[points.length - 1].clone();
+  const headTangent = curve.getTangent(1).normalize();
+  const pivotT = pivotIdx / (points.length - 1);
+
+  return {
+    curve,
+    pivot,
+    bottomPoint,
+    headPosition,
+    headTangent,
+    leanDir,
+    pivotT,
+  };
+}
+
+/**
+ * Generates an aesthetically balanced initial pose for a newly added stem using
+ * golden-angle anti-overlap scatter inside the vase mouth.
+ */
+export function createInitialStemPose(
+  assetId: AssetId,
+  existingStems: ReadonlyArray<StemInstance>,
+  vase: VaseGeometryProfile,
+  seed: number
+): StemPose {
+  const asset = ASSET_MAP[assetId];
+  const rng = createRng('spawn', assetId, seed, existingStems.length);
+  const idx = existingStems.length;
+  const goldenAngle = 2.399963229728653;
+
+  // Pick least crowded azimuth around the mouth
+  const baseTheta = wrapAngle(idx * goldenAngle + (rng() - 0.5) * 0.35);
+  const ringFrac = idx === 0 ? 0.14 : clamp(0.28 + ((idx % 5) / 5) * 0.58 + (rng() - 0.5) * 0.12, 0.12, 0.88);
+
+  // Greens tend to sit slightly further out & tilted to frame the bouquet
+  const isGreen = asset.category === 'green';
+  const anchorR = isGreen ? clamp(ringFrac + 0.18, 0.35, 0.92) : ringFrac;
+  const azimuth = wrapAngle(baseTheta + (rng() - 0.5) * 0.28);
+
+  const baseTilt = asset.isDrooping
+    ? 0.62
+    : isGreen
+      ? 0.34 + ringFrac * 0.3
+      : idx === 0
+        ? 0.08
+        : 0.18 + ringFrac * 0.34;
+
+  const height =
+    vase.defaultHeight *
+    asset.defaultHeightScale *
+    (idx === 0 ? 1.06 : 0.86 + rng() * 0.24);
+
+  const desired: StemPose = {
+    anchorR,
+    anchorTheta: baseTheta,
+    height,
+    tilt: baseTilt,
+    azimuth,
+    bend: clamp(asset.defaultBend + (rng() - 0.5) * 0.08, -0.1, asset.maxBend),
+    roll: wrapAngle(rng() * TWO_PI),
+    colorShift: 0,
+  };
+
+  return resolveStemPose(desired, assetId, vase);
+}
+
+/**
+ * Decoupled deterministic head-drag solver:
+ * Keeps `height` fixed and stabilizes `(anchorR, anchorTheta)` with high damping
+ * (only shifting anchor gently when tilt hits the mouth boundary), solving `azimuth`
+ * and `tilt` cleanly from a target 3D head point so dragging never jitters.
+ */
+export function solveHeadDragPose(
+  currentDesired: StemPose,
+  currentResolved: StemPose,
+  targetWorldHead: THREE.Vector3,
+  assetId: AssetId,
+  vase: VaseGeometryProfile
+): { desired: StemPose; resolved: StemPose } {
+  const pivot = getAnchorPivot(currentResolved, vase);
+  const delta = targetWorldHead.clone().sub(pivot);
+
+  const horiz = Math.hypot(delta.x, delta.z);
+  const azimuth = horiz > 0.03 ? wrapAngle(Math.atan2(delta.z, delta.x)) : currentResolved.azimuth;
+
+  // Approximate the tilt that places the bent stem's tip near the dragged direction
+  const rawAngle = Math.atan2(horiz, Math.max(0.08, delta.y));
+  const asset = ASSET_MAP[assetId];
+  // Compensate slightly for bend outward displacement so head tracks cursor naturally
+  const bendCompensation = Math.max(0, currentResolved.bend) * (asset.isDrooping ? 0.32 : 0.22);
+  const wantedTilt = clamp(rawAngle - bendCompensation, 0.02, vase.maxTilt);
+
+  let anchorR = currentDesired.anchorR;
+  let anchorTheta = currentDesired.anchorTheta;
+
+  // High-damping anchor assist: if wantedTilt exceeds what's allowed at current anchor,
+  // gently slide anchor toward the drag side (never jumping) to give extra natural reach.
+  const limitNow = computeMaxAllowedTilt(anchorR, anchorTheta, azimuth, vase);
+  if (wantedTilt > limitNow - 0.04) {
+    // Move anchor slightly in the direction that maximizes underwater clearance
+    const assistTheta = vase.anchorMode === 'neck' ? azimuth : wrapAngle(azimuth + Math.PI);
+    const curX = Math.cos(anchorTheta) * anchorR;
+    const curZ = Math.sin(anchorTheta) * anchorR;
+    const tgtX = Math.cos(assistTheta) * 0.72;
+    const tgtZ = Math.sin(assistTheta) * 0.72;
+    const damp = 0.08;
+    const nx = curX + (tgtX - curX) * damp;
+    const nz = curZ + (tgtZ - curZ) * damp;
+    anchorR = clamp(Math.hypot(nx, nz), 0, 0.92);
+    anchorTheta = wrapAngle(Math.atan2(nz, nx));
+  }
+
+  const nextDesired: StemPose = {
+    ...currentDesired,
+    anchorR,
+    anchorTheta,
+    azimuth,
+    tilt: wantedTilt,
+    // Keep height locked during head drag per PRD §3.3!
+    height: currentResolved.height,
+  };
+
+  const nextResolved = resolveStemPose(nextDesired, assetId, vase);
+  return { desired: nextDesired, resolved: nextResolved };
+}

@@ -1,0 +1,255 @@
+import * as THREE from 'three';
+import { VASE_OUTER_KNOTS, VASE_PROFILES } from '../VaseConstraint';
+import {
+  createBlueBowlTexture,
+  createBlushPorcelainTexture,
+  createDripGlazeTexture,
+} from './textures';
+import type { VaseId } from '../../types/bouquet';
+
+/**
+ * Generates a smooth thick-walled LatheGeometry from outer wall knots,
+ * wrapping cleanly over the top rim and down into the inner cavity.
+ */
+function buildLatheVesselGeometry(
+  outerKnots: ReadonlyArray<readonly [number, number]>,
+  wallThickness: number,
+  bottomY: number,
+  radialSegments = 56
+): THREE.LatheGeometry {
+  const splinePts = outerKnots.map(([y, r]) => new THREE.Vector2(r, y));
+  const outerCurve = new THREE.SplineCurve(splinePts);
+  const sampledOuter = outerCurve.getPoints(36);
+
+  const pts: THREE.Vector2[] = [];
+  // Bottom center to outer base
+  pts.push(new THREE.Vector2(0.001, 0));
+  for (const p of sampledOuter) {
+    pts.push(new THREE.Vector2(Math.max(0.01, p.x), p.y));
+  }
+
+  // Smooth rounded rim over the top edge
+  const topOuter = sampledOuter[sampledOuter.length - 1];
+  const rimInnerR = Math.max(0.05, topOuter.x - wallThickness);
+  const rimMidR = (topOuter.x + rimInnerR) * 0.5;
+  pts.push(new THREE.Vector2(rimMidR, topOuter.y + wallThickness * 0.35));
+  pts.push(new THREE.Vector2(rimInnerR, topOuter.y - wallThickness * 0.05));
+
+  // Inner cavity wall descending to bottomY
+  for (let i = sampledOuter.length - 2; i >= 1; i--) {
+    const p = sampledOuter[i];
+    if (p.y < bottomY) continue;
+    pts.push(new THREE.Vector2(Math.max(0.04, p.x - wallThickness), p.y));
+  }
+  pts.push(new THREE.Vector2(0.001, bottomY));
+
+  const geom = new THREE.LatheGeometry(pts, radialSegments);
+  geom.computeVertexNormals();
+  return geom;
+}
+
+/**
+ * Builds an interior water column matching the vessel's inner profile up to waterLevel.
+ */
+function buildWaterMesh(vaseId: VaseId): THREE.Mesh {
+  const profile = VASE_PROFILES[vaseId];
+  const steps = 16;
+  const pts: THREE.Vector2[] = [new THREE.Vector2(0.001, profile.bottomY + 0.008)];
+  for (let i = 0; i <= steps; i++) {
+    const y = profile.bottomY + 0.01 + ((profile.waterLevel - profile.bottomY - 0.01) * i) / steps;
+    const r = Math.max(0.04, profile.innerRadiusAt(y) - 0.006);
+    pts.push(new THREE.Vector2(r, y));
+  }
+  pts.push(new THREE.Vector2(0.001, profile.waterLevel));
+
+  const geom = new THREE.LatheGeometry(pts, 40);
+  const mat = new THREE.MeshPhysicalMaterial({
+    color: new THREE.Color('#d6eef5'),
+    transparent: true,
+    opacity: 0.36,
+    roughness: 0.06,
+    metalness: 0.0,
+    reflectivity: 0.7,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const mesh = new THREE.Mesh(geom, mat);
+  mesh.renderOrder = 2;
+  return mesh;
+}
+
+/**
+ * Builds twine collar + rustic bow around the neck of the Mason Jar.
+ */
+function buildTwineBow(neckY: number, radius: number): THREE.Group {
+  const group = new THREE.Group();
+  const twineMat = new THREE.MeshStandardMaterial({
+    color: '#c8a87c',
+    roughness: 0.92,
+    metalness: 0.0,
+  });
+
+  // 3 stacked twine wraps
+  for (let i = 0; i < 3; i++) {
+    const ring = new THREE.Mesh(
+      new THREE.TorusGeometry(radius + 0.014, 0.013, 10, 42),
+      twineMat
+    );
+    ring.rotation.x = Math.PI / 2 + (i - 1) * 0.025;
+    ring.position.y = neckY - 0.14 + i * 0.026;
+    group.add(ring);
+  }
+
+  // Front knot + twin loops + hanging tails
+  const knot = new THREE.Mesh(new THREE.SphereGeometry(0.032, 12, 10), twineMat);
+  knot.position.set(0, neckY - 0.115, radius + 0.026);
+  group.add(knot);
+
+  for (const dir of [-1, 1]) {
+    const loop = new THREE.Mesh(new THREE.TorusGeometry(0.068, 0.011, 8, 22), twineMat);
+    loop.scale.set(1.3, 0.72, 0.7);
+    loop.position.set(dir * 0.082, neckY - 0.105, radius + 0.036);
+    loop.rotation.z = dir * 0.25;
+    loop.rotation.y = dir * -0.25;
+    group.add(loop);
+
+    const tailCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(dir * 0.012, neckY - 0.12, radius + 0.03),
+      new THREE.Vector3(dir * 0.055, neckY - 0.24, radius + 0.055),
+      new THREE.Vector3(dir * 0.085, neckY - 0.37, radius + 0.075),
+    ]);
+    const tail = new THREE.Mesh(new THREE.TubeGeometry(tailCurve, 12, 0.009, 6, false), twineMat);
+    group.add(tail);
+  }
+
+  return group;
+}
+
+/**
+ * Builds subtle brass kenzan frog seated inside the blue ceramic bowl.
+ */
+function buildKenzanFrog(bottomY: number): THREE.Group {
+  const group = new THREE.Group();
+  const baseMat = new THREE.MeshStandardMaterial({
+    color: '#6e767a',
+    roughness: 0.55,
+    metalness: 0.4,
+  });
+  const pinMat = new THREE.MeshStandardMaterial({
+    color: '#c9b078',
+    roughness: 0.35,
+    metalness: 0.65,
+  });
+
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.26, 0.045, 28), baseMat);
+  base.position.y = bottomY + 0.022;
+  group.add(base);
+
+  const pinGeom = new THREE.ConeGeometry(0.008, 0.055, 5);
+  const rings = [0.06, 0.13, 0.19];
+  for (const r of rings) {
+    const count = Math.round(r * 70);
+    for (let i = 0; i < count; i++) {
+      const a = (i / count) * Math.PI * 2;
+      const pin = new THREE.Mesh(pinGeom, pinMat);
+      pin.position.set(Math.cos(a) * r, bottomY + 0.06, Math.sin(a) * r);
+      group.add(pin);
+    }
+  }
+
+  return group;
+}
+
+export function createVaseMesh(vaseId: VaseId, bouquetSeed: number): THREE.Group {
+  const group = new THREE.Group();
+  group.name = `vase:${vaseId}`;
+
+  const profile = VASE_PROFILES[vaseId];
+  const knots = VASE_OUTER_KNOTS[vaseId];
+
+  if (vaseId === 'pink-bulbous') {
+    const geom = buildLatheVesselGeometry(knots, 0.045, profile.bottomY);
+    const tex = createBlushPorcelainTexture(bouquetSeed);
+    const mat = new THREE.MeshStandardMaterial({
+      map: tex,
+      roughness: 0.42,
+      metalness: 0.03,
+    });
+    const mesh = new THREE.Mesh(geom, mat);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    group.add(mesh);
+  } else if (vaseId === 'drip-cylinder') {
+    const geom = buildLatheVesselGeometry(knots, 0.05, profile.bottomY);
+    const tex = createDripGlazeTexture(bouquetSeed);
+    const mat = new THREE.MeshStandardMaterial({
+      map: tex,
+      roughness: 0.38,
+      metalness: 0.04,
+    });
+    const mesh = new THREE.Mesh(geom, mat);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    group.add(mesh);
+  } else if (vaseId === 'mason-jar') {
+    // Translucent water inside jar (renders before glass shell)
+    group.add(buildWaterMesh('mason-jar'));
+
+    // Glass jar body (outer + inner shell, depthWrite false so underwater stems remain clearly visible!)
+    const geom = buildLatheVesselGeometry(knots, 0.032, profile.bottomY);
+    const glassMat = new THREE.MeshPhysicalMaterial({
+      color: new THREE.Color('#f4fbfd'),
+      transparent: true,
+      opacity: 0.34,
+      roughness: 0.08,
+      metalness: 0.02,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.06,
+      ior: 1.48,
+      reflectivity: 0.85,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const jarMesh = new THREE.Mesh(geom, glassMat);
+    jarMesh.renderOrder = 4;
+    group.add(jarMesh);
+
+    // Subtle glass rim specular rings + screw thread hints
+    const rimMat = new THREE.MeshPhysicalMaterial({
+      color: '#ffffff',
+      transparent: true,
+      opacity: 0.52,
+      roughness: 0.06,
+      clearcoat: 1.0,
+      depthWrite: false,
+    });
+    for (const dy of [-0.04, -0.09]) {
+      const thread = new THREE.Mesh(new THREE.TorusGeometry(0.375, 0.01, 10, 44), rimMat);
+      thread.rotation.x = Math.PI / 2;
+      thread.position.y = profile.neckY + dy;
+      thread.renderOrder = 5;
+      group.add(thread);
+    }
+
+    // Rustic twine bow
+    group.add(buildTwineBow(profile.neckY, 0.365));
+  } else if (vaseId === 'blue-bowl') {
+    const geom = buildLatheVesselGeometry(knots, 0.055, profile.bottomY);
+    const tex = createBlueBowlTexture(bouquetSeed);
+    const mat = new THREE.MeshStandardMaterial({
+      map: tex,
+      roughness: 0.44,
+      metalness: 0.04,
+    });
+    const mesh = new THREE.Mesh(geom, mat);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    group.add(mesh);
+
+    // Subtle water sheen & kenzan frog seated inside the wide bowl
+    group.add(buildKenzanFrog(profile.bottomY));
+    group.add(buildWaterMesh('blue-bowl'));
+  }
+
+  return group;
+}
