@@ -90,19 +90,22 @@ function cushionTopY(r: number): number {
  * Builds a 3D plump quilted soft cushion pad that rests on the oak table (y = TABLE_SURFACE_Y),
  * pillows smoothly up around its rounded edge (y = +0.036), and forms a flat depressed cradle
  * in the center so every vase seats firmly with zero floating gap!
+ *
+ * NOTE: LatheGeometry requires bottom-to-top profile order so normals point OUTWARD / UPWARD (+Y).
  */
 function createSoftCushionGeometry(radius: number): THREE.BufferGeometry {
   const pts: THREE.Vector2[] = [];
-  // Top surface sampled directly from cushionTopY(r) so contact shadows can conform 100% flush!
+  // 1. Bottom center -> bottom outer edge (sits 4mm above table so contact shadow at +1.5mm never Z-fights)
+  pts.push(new THREE.Vector2(0.001, TABLE_SURFACE_Y + 0.004));
+  pts.push(new THREE.Vector2(radius * 0.91, TABLE_SURFACE_Y + 0.004));
+  pts.push(new THREE.Vector2(radius * 0.985, -0.024));
+
+  // 2. Outer waist -> top surface inward to center (reverse radial order => +Y upward normals!)
   const topSteps = 28;
-  for (let i = 0; i <= topSteps; i++) {
+  for (let i = topSteps; i >= 0; i--) {
     const r = Math.max(0.001, (i / topSteps) * radius);
     pts.push(new THREE.Vector2(r, cushionTopY(r)));
   }
-  // Rounded lower tuck meeting the oak tabletop cleanly
-  pts.push(new THREE.Vector2(radius * 0.985, -0.024));
-  pts.push(new THREE.Vector2(radius * 0.91, TABLE_SURFACE_Y + 0.002));
-  pts.push(new THREE.Vector2(0.001, TABLE_SURFACE_Y + 0.002));
 
   const geom = new THREE.LatheGeometry(pts, 72);
 
@@ -120,8 +123,8 @@ function createSoftCushionGeometry(radius: number): THREE.BufferGeometry {
 }
 
 /**
- * Builds a surface-conforming contact shadow disc draped 2mm ABOVE the exact cushionTopY(r) curve,
- * so the contact occlusion crease NEVER gets buried under the pillowed cushion geometry!
+ * Builds a surface-conforming contact shadow disc draped cleanly ABOVE cushionTopY(r),
+ * with +Y upward-facing triangle winding and polygonOffset to eliminate any Z-fighting.
  */
 function createConformingVaseShadowGeometry(maxRadius: number): THREE.BufferGeometry {
   const rings = 16;
@@ -133,23 +136,24 @@ function createConformingVaseShadowGeometry(maxRadius: number): THREE.BufferGeom
   for (let ir = 0; ir <= rings; ir++) {
     const frac = ir / rings;
     const r = frac * maxRadius;
-    const y = cushionTopY(r) + 0.0025;
+    const y = cushionTopY(r) + 0.004;
     for (let is = 0; is <= segs; is++) {
       const a = (is / segs) * Math.PI * 2;
       const x = Math.cos(a) * r;
       const z = Math.sin(a) * r;
       positions.push(x, y, z);
-      uvs.push(0.5 + (x / (maxRadius * 2)), 0.5 + (z / (maxRadius * 2)));
+      uvs.push(0.5 + x / (maxRadius * 2), 0.5 + z / (maxRadius * 2));
     }
   }
 
+  // Winding (a, b, c) produces upward +Y normals for FrontSide visibility from above
   for (let ir = 0; ir < rings; ir++) {
     for (let is = 0; is < segs; is++) {
       const a = ir * (segs + 1) + is;
       const b = a + 1;
       const c = a + (segs + 1);
       const d = c + 1;
-      indices.push(a, c, b, b, c, d);
+      indices.push(a, b, c, b, d, c);
     }
   }
 
@@ -157,6 +161,7 @@ function createConformingVaseShadowGeometry(maxRadius: number): THREE.BufferGeom
   geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geom.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   geom.setIndex(indices);
+  geom.computeVertexNormals();
   return geom;
 }
 
@@ -203,7 +208,8 @@ export class StageManager {
     this.keyLight.shadow.camera.right = d;
     this.keyLight.shadow.camera.top = d;
     this.keyLight.shadow.camera.bottom = -d;
-    this.keyLight.shadow.bias = -0.00035;
+    this.keyLight.shadow.bias = -0.0003;
+    this.keyLight.shadow.normalBias = 0.018;
     this.keyLight.shadow.radius = 3.2;
     this.scene.add(this.keyLight);
 
@@ -284,10 +290,14 @@ export class StageManager {
         transparent: true,
         opacity: 0.72,
         depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
       })
     );
     this.cushionContactShadow.rotation.x = -Math.PI / 2;
-    this.cushionContactShadow.position.y = TABLE_SURFACE_Y + 0.002;
+    this.cushionContactShadow.position.y = TABLE_SURFACE_Y + 0.0015;
+    this.cushionContactShadow.renderOrder = 1;
     this.scene.add(this.cushionContactShadow);
 
     // Dual-Layer Contact Shadows (Layer 2: Conforming shadow draped flush OVER the cushion curve around vase foot!)
@@ -296,11 +306,14 @@ export class StageManager {
       new THREE.MeshBasicMaterial({
         map: createSoftShadowTexture(),
         transparent: true,
-        opacity: 0.94,
+        opacity: 0.9,
         depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
       })
     );
-    this.shadowDisc.renderOrder = 1;
+    this.shadowDisc.renderOrder = 2;
     this.scene.add(this.shadowDisc);
 
     // Lightweight Volumetric Window Sunlight Shafts (soft diagonal god-rays from upper-right window)
