@@ -4,6 +4,7 @@ import {
   createBlueBowlTexture,
   createBlushPorcelainTexture,
   createDripGlazeTexture,
+  createTerracottaTexture,
 } from './textures';
 import type { VaseId } from '../../types/bouquet';
 
@@ -249,6 +250,97 @@ export function createVaseMesh(vaseId: VaseId, bouquetSeed: number): THREE.Group
     // Subtle water sheen & kenzan frog seated inside the wide bowl
     group.add(buildKenzanFrog(profile.bottomY));
     group.add(buildWaterMesh('blue-bowl'));
+  } else if (vaseId === 'ribbed-glass') {
+    // Soft translucent water column inside
+    group.add(buildWaterMesh('ribbed-glass'));
+
+    // Fluted vertical-ribbed translucent frosted glass body
+    const geom = buildLatheVesselGeometry(knots, 0.036, profile.bottomY, 96);
+    const pos = geom.attributes.position;
+    const ribs = 24;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i);
+      const y = pos.getY(i);
+      const z = pos.getZ(i);
+      const r = Math.hypot(x, z);
+      if (r > 0.14 && y > 0.06 && y < profile.neckY - 0.02) {
+        const theta = Math.atan2(z, x);
+        // Gentle sinusoidal vertical fluting fading softly at rim & base
+        const env = Math.sin(Math.min(1, Math.max(0, (y - 0.06) / (profile.neckY - 0.08))) * Math.PI);
+        const amp = 0.024 * Math.pow(env, 0.55);
+        const nr = r + Math.cos(theta * ribs) * amp;
+        const scale = nr / r;
+        pos.setX(i, x * scale);
+        pos.setZ(i, z * scale);
+      }
+    }
+    geom.computeVertexNormals();
+
+    const frostedMat = new THREE.MeshPhysicalMaterial({
+      color: new THREE.Color('#f7f4fb'),
+      transparent: true,
+      opacity: 0.56,
+      roughness: 0.34,
+      metalness: 0.02,
+      clearcoat: 0.45,
+      clearcoatRoughness: 0.28,
+      ior: 1.46,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const mesh = new THREE.Mesh(geom, frostedMat);
+    mesh.renderOrder = 4;
+    group.add(mesh);
+
+    // Crisp glass lip highlight ring
+    const lip = new THREE.Mesh(
+      new THREE.TorusGeometry(0.295, 0.014, 10, 48),
+      new THREE.MeshPhysicalMaterial({
+        color: '#ffffff',
+        transparent: true,
+        opacity: 0.65,
+        roughness: 0.15,
+        depthWrite: false,
+      })
+    );
+    lip.rotation.x = Math.PI / 2;
+    lip.position.y = profile.neckY + 0.01;
+    lip.renderOrder = 5;
+    group.add(lip);
+  } else if (vaseId === 'terracotta-pitcher') {
+    const geom = buildLatheVesselGeometry(knots, 0.052, profile.bottomY);
+    const tex = createTerracottaTexture(bouquetSeed);
+    const clayMat = new THREE.MeshStandardMaterial({
+      map: tex,
+      roughness: 0.84,
+      metalness: 0.01,
+    });
+    const body = new THREE.Mesh(geom, clayMat);
+    body.castShadow = true;
+    body.receiveShadow = true;
+    group.add(body);
+
+    // Graceful curved ceramic pitcher handle on +X side
+    const handleCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0.32, 1.40, 0),
+      new THREE.Vector3(0.66, 1.38, 0),
+      new THREE.Vector3(0.84, 1.06, 0),
+      new THREE.Vector3(0.76, 0.74, 0),
+      new THREE.Vector3(0.58, 0.64, 0),
+    ]);
+    const handle = new THREE.Mesh(new THREE.TubeGeometry(handleCurve, 24, 0.044, 10, false), clayMat);
+    handle.scale.set(1, 1, 0.72);
+    handle.castShadow = true;
+    handle.receiveShadow = true;
+    group.add(handle);
+
+    // Subtle pouring lip spout on opposite -X side
+    const spout = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.16, 12), clayMat);
+    spout.position.set(-0.34, 1.50, 0);
+    spout.rotation.z = 0.85;
+    spout.scale.set(0.8, 1.1, 0.75);
+    spout.castShadow = true;
+    group.add(spout);
   }
 
   return group;

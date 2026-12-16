@@ -85,6 +85,42 @@ export const FLOWER_CATALOG: AssetCatalogItem[] = [
     ],
   },
   {
+    id: 'lily',
+    category: 'flower',
+    nameZh: '百合',
+    nameEn: 'Lily',
+    defaultHeightScale: 1.06,
+    defaultBend: 0.16,
+    maxBend: 0.72,
+    isDrooping: false,
+    stemColor: '#5b7e57',
+    stemRadius: 0.025,
+    headRadius: 0.42,
+    palettes: [
+      { id: 0, primary: '#fdf5f7', secondary: '#f1b8c8', center: '#d98c3f', labelZh: '粉白', labelEn: 'Blush Lily' },
+      { id: 1, primary: '#fdfcf9', secondary: '#e5ead8', center: '#d99838', labelZh: '纯白', labelEn: 'Pure White' },
+      { id: 2, primary: '#fde8d6', secondary: '#efb38d', center: '#cc7b33', labelZh: '浅杏', labelEn: 'Soft Apricot' },
+    ],
+  },
+  {
+    id: 'sunflower',
+    category: 'flower',
+    nameZh: '向日葵',
+    nameEn: 'Sunflower',
+    defaultHeightScale: 1.04,
+    defaultBend: 0.14,
+    maxBend: 0.68,
+    isDrooping: false,
+    stemColor: '#5d814c',
+    stemRadius: 0.031,
+    headRadius: 0.43,
+    palettes: [
+      { id: 0, primary: '#f6c23b', secondary: '#dc941c', center: '#5c3c24', labelZh: '暖金黄', labelEn: 'Golden Sun' },
+      { id: 1, primary: '#fae06b', secondary: '#e1b52d', center: '#6b4829', labelZh: '柠檬黄', labelEn: 'Lemon Bright' },
+      { id: 2, primary: '#ef9c46', secondary: '#c96823', center: '#4f301b', labelZh: '焦糖橙', labelEn: 'Autumn Rust' },
+    ],
+  },
+  {
     id: 'ranunculus',
     category: 'flower',
     nameZh: '洋牡丹',
@@ -120,6 +156,79 @@ export const FLOWER_CATALOG: AssetCatalogItem[] = [
       { id: 1, primary: '#c4b1e3', secondary: '#9a82c4', center: '#e5dcf5', labelZh: '丁香紫', labelEn: 'Lilac Haze' },
       { id: 2, primary: '#f2bac9', secondary: '#d88ca3', center: '#fbe0e8', labelZh: '柔粉', labelEn: 'Sweet Pink' },
       { id: 3, primary: '#c5dfc0', secondary: '#96be92', center: '#e5f2e1', labelZh: '浅绿', labelEn: 'Mint Green' },
+    ],
+  },
+  {
+    id: 'babys-breath',
+    category: 'flower',
+    nameZh: '满天星',
+    nameEn: "Baby's Breath",
+    defaultHeightScale: 1.08,
+    defaultBend: 0.22,
+    maxBend: 0.82,
+    isDrooping: false,
+    stemColor: '#769170',
+    stemRadius: 0.015,
+    headRadius: 0.4,
+    palettes: [
+      { id: 0, primary: '#ffffff', secondary: '#f0ece4', center: '#e8d89c', labelZh: '纯白', labelEn: 'Cloud White' },
+      { id: 1, primary: '#fde3ec', secondary: '#f2bfd0', center: '#f5d2a4', labelZh: '浅粉', labelEn: 'Blush Mist' },
+      { id: 2, primary: '#e2effc', secondary: '#bdd7f5', center: '#e5e8c5', labelZh: '淡蓝', labelEn: 'Sky Whisper' },
+    ],
+  },
+  {
+    id: 'lavender',
+    category: 'flower',
+    nameZh: '薰衣草',
+    nameEn: 'Lavender',
+    defaultHeightScale: 1.15,
+    defaultBend: 0.18,
+    maxBend: 0.82,
+    isDrooping: false,
+    stemColor: '#6f8574',
+    stemRadius: 0.015,
+    headRadius: 0.28,
+    palettes: [
+      { id: 0, primary: '#9d82cc', secondary: '#7358a8', center: '#c8b6e8', labelZh: '薰衣草紫', labelEn: 'Provence Purple' },
+      { id: 1, primary: '#bfa8e6', secondary: '#967cc4', center: '#e0d3f7', labelZh: '浅丁香', labelEn: 'Soft Lilac' },
+      { id: 2, primary: '#8ca6d9', secondary: '#637fb5', center: '#c2d3f2', labelZh: '雾蓝', labelEn: 'French Blue' },
+    ],
+  },
+  {
+    id: 'calla-lily',
+    category: 'flower',
+    nameZh: '马蹄莲',
+    nameEn: 'Calla Lily',
+    defaultHeightScale: 1.06,
+    defaultBend: 0.16,
+    maxBend: 0.72,
+    isDrooping: false,
+    stemColor: '#628a58',
+    stemRadius: 0.028,
+    headRadius: 0.34,
+    palettes: [
+      { id: 0, primary: '#fcfaf4', secondary: '#e4e8d5', center: '#efc448', labelZh: '象牙白', labelEn: 'Ivory White' },
+      { id: 1, primary: '#f8d2dd', secondary: '#e29db3', center: '#efc659', labelZh: '柔粉', labelEn: 'Blush Calla' },
+      { id: 2, primary: '#fae5a6', secondary: '#e6c265', center: '#e09a34', labelZh: '淡黄', labelEn: 'Sun Cream' },
+    ],
+  },
+  {
+    id: 'cosmos',
+    category: 'flower',
+    nameZh: '波斯菊',
+    nameEn: 'Cosmos',
+    defaultHeightScale: 1.14,
+    defaultBend: 0.26,
+    maxBend: 0.85,
+    isDrooping: false,
+    stemColor: '#65885c',
+    stemRadius: 0.017,
+    headRadius: 0.38,
+    palettes: [
+      { id: 0, primary: '#f5b0c7', secondary: '#df789b', center: '#edc042', labelZh: '樱花粉', labelEn: 'Sakura Pink' },
+      { id: 1, primary: '#ee8980', secondary: '#ce5751', center: '#ebc049', labelZh: '珊瑚红', labelEn: 'Poppy Coral' },
+      { id: 2, primary: '#fcf9f5', secondary: '#eadde2', center: '#efc343', labelZh: '奶白', labelEn: 'Milk White' },
+      { id: 3, primary: '#d2b6eb', secondary: '#a482c9', center: '#ebc34e', labelZh: '淡紫', labelEn: 'Lavender Pink' },
     ],
   },
 ];
@@ -161,6 +270,40 @@ export const GREEN_CATALOG: AssetCatalogItem[] = [
     ],
   },
   {
+    id: 'olive',
+    category: 'green',
+    nameZh: '橄榄枝',
+    nameEn: 'Olive Branch',
+    defaultHeightScale: 1.08,
+    defaultBend: 0.26,
+    maxBend: 0.86,
+    isDrooping: false,
+    stemColor: '#76826b',
+    stemRadius: 0.016,
+    headRadius: 0.34,
+    palettes: [
+      { id: 0, primary: '#869c7e', secondary: '#5e7459', center: '#b4c4ab', labelZh: '银橄榄', labelEn: 'Silver Olive' },
+      { id: 1, primary: '#6f8c66', secondary: '#4c6645', center: '#97b28c', labelZh: '森系绿', labelEn: 'Deep Olive' },
+    ],
+  },
+  {
+    id: 'pussy-willow',
+    category: 'green',
+    nameZh: '银柳枝',
+    nameEn: 'Pussy Willow',
+    defaultHeightScale: 1.2,
+    defaultBend: 0.22,
+    maxBend: 0.86,
+    isDrooping: false,
+    stemColor: '#80574d',
+    stemRadius: 0.015,
+    headRadius: 0.3,
+    palettes: [
+      { id: 0, primary: '#f3efe9', secondary: '#d8d0c7', center: '#8c6256', labelZh: '银白芽', labelEn: 'Silver Catkin' },
+      { id: 1, primary: '#f8dce4', secondary: '#e4b7c5', center: '#8e5e57', labelZh: '樱粉芽', labelEn: 'Blush Catkin' },
+    ],
+  },
+  {
     id: 'ivy',
     category: 'green',
     nameZh: '常春藤',
@@ -177,9 +320,29 @@ export const GREEN_CATALOG: AssetCatalogItem[] = [
       { id: 1, primary: '#83a87b', secondary: '#5e8459', center: '#dce5c8', labelZh: '花叶绿', labelEn: 'Variegated' },
     ],
   },
+  {
+    id: 'wheat',
+    category: 'green',
+    nameZh: '干麦穗',
+    nameEn: 'Golden Wheat',
+    defaultHeightScale: 1.16,
+    defaultBend: 0.28,
+    maxBend: 0.88,
+    isDrooping: false,
+    stemColor: '#c9ad78',
+    stemRadius: 0.014,
+    headRadius: 0.32,
+    palettes: [
+      { id: 0, primary: '#e3c78d', secondary: '#bfa063', center: '#f2dfb4', labelZh: '暖麦金', labelEn: 'Harvest Gold' },
+      { id: 1, primary: '#e8dfd1', secondary: '#c8bcab', center: '#f7f2e8', labelZh: '奶油芦苇', labelEn: 'Cream Pampas' },
+    ],
+  },
 ];
 
 export const ALL_ASSETS: AssetCatalogItem[] = [...FLOWER_CATALOG, ...GREEN_CATALOG];
+
+/** Stable ordered IDs for binary shareCodec bit-packing (append-only for schema v1 compatibility!) */
+export const ASSET_IDS: readonly AssetId[] = ALL_ASSETS.map((item) => item.id);
 
 export const ASSET_MAP: Record<AssetId, AssetCatalogItem> = Object.fromEntries(
   ALL_ASSETS.map((item) => [item.id, item])
@@ -218,7 +381,25 @@ export const VASE_CATALOG: VaseCatalogItem[] = [
     previewColor: '#a6c0d3',
     accentColor: '#7697b0',
   },
+  {
+    id: 'ribbed-glass',
+    nameZh: '竖纹磨砂瓶',
+    nameEn: 'Ribbed Glass',
+    mouthType: 'narrow',
+    previewColor: '#f1edf5',
+    accentColor: '#cfc5dc',
+  },
+  {
+    id: 'terracotta-pitcher',
+    nameZh: '陶土单耳壶',
+    nameEn: 'Clay Pitcher',
+    mouthType: 'narrow',
+    previewColor: '#d99b7e',
+    accentColor: '#b57458',
+  },
 ];
+
+export const VASE_IDS: readonly VaseId[] = VASE_CATALOG.map((v) => v.id);
 
 export const MOOD_CATALOG: MoodCatalogItem[] = [
   {
@@ -300,6 +481,8 @@ export const MOOD_CATALOG: MoodCatalogItem[] = [
     isDark: true,
   },
 ];
+
+export const MOOD_IDS: readonly MoodId[] = MOOD_CATALOG.map((m) => m.id);
 
 export const MOOD_MAP: Record<MoodId, MoodCatalogItem> = Object.fromEntries(
   MOOD_CATALOG.map((item) => [item.id, item])

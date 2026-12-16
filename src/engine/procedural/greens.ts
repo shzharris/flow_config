@@ -238,6 +238,129 @@ export function buildGreenFoliageAlongStem(
       node.add(leaf);
       group.add(node);
     }
+  } else if (assetId === 'olive') {
+    // Slender French-style olive branch with paired narrow silvery-sage lance leaves + tiny olives
+    const oliveLeafGeom = createLeafBladeGeometry(0.095, 0.32, 'lance');
+    const berryMat = new THREE.MeshStandardMaterial({ color: '#6b7e58', roughness: 0.52 });
+    const pairs = 9;
+
+    for (let i = 0; i < pairs; i++) {
+      const u = i / (pairs - 1);
+      const t = THREE.MathUtils.lerp(startT, 0.99, u);
+      const pt = curveRes.curve.getPoint(t);
+      const tan = curveRes.curve.getTangent(t).normalize();
+
+      const node = new THREE.Group();
+      node.position.copy(pt);
+      node.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), tan);
+      node.rotateY(roll + i * 1.42);
+
+      const scale = (1.06 - u * 0.38) * rngRange(rng, 0.9, 1.1);
+      for (const side of [-1, 1]) {
+        const leaf = new THREE.Mesh(oliveLeafGeom, leafMat);
+        leaf.rotation.y = side > 0 ? 0 : Math.PI;
+        leaf.rotation.x = 0.68 + rngRange(rng, -0.14, 0.14);
+        leaf.scale.setScalar(scale);
+        leaf.castShadow = true;
+        node.add(leaf);
+      }
+
+      // Add subtle olive drupes on 3 mid-branch nodes
+      if (i === 2 || i === 5 || i === 7) {
+        const berry = new THREE.Mesh(new THREE.SphereGeometry(0.036, 10, 8), berryMat);
+        berry.scale.set(0.85, 1.25, 0.85);
+        berry.position.set(0.045, 0.02, 0.03);
+        berry.castShadow = true;
+        node.add(berry);
+      }
+      group.add(node);
+    }
+  } else if (assetId === 'pussy-willow') {
+    // Silky silver/blush fuzzy oval catkins alternating along a graceful reddish-brown wand
+    const catkinMat = new THREE.MeshStandardMaterial({
+      color: palette.primary,
+      roughness: 0.92,
+      metalness: 0.0,
+    });
+    const scaleMat = new THREE.MeshStandardMaterial({
+      color: palette.center,
+      roughness: 0.78,
+    });
+    const catkinGeom = new THREE.SphereGeometry(0.042, 10, 8);
+    catkinGeom.scale(0.8, 1.48, 0.8);
+    const bractGeom = new THREE.ConeGeometry(0.028, 0.048, 6);
+
+    const count = 12;
+    for (let i = 0; i < count; i++) {
+      const u = i / (count - 1);
+      const t = THREE.MathUtils.lerp(startT, 0.99, u);
+      const pt = curveRes.curve.getPoint(t);
+      const tan = curveRes.curve.getTangent(t).normalize();
+
+      const node = new THREE.Group();
+      node.position.copy(pt);
+      node.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), tan);
+      node.rotateY(roll + i * 2.15);
+
+      const s = 1.05 - u * 0.42;
+      const bud = new THREE.Mesh(catkinGeom, catkinMat);
+      bud.position.set(0, 0.035 * s, 0.032 * s);
+      bud.rotation.x = 0.52;
+      bud.scale.setScalar(s);
+      bud.castShadow = true;
+      node.add(bud);
+
+      const bract = new THREE.Mesh(bractGeom, scaleMat);
+      bract.position.set(0, 0.005, 0.02 * s);
+      bract.rotation.x = 0.65;
+      bract.scale.setScalar(s);
+      node.add(bract);
+
+      group.add(node);
+    }
+  } else if (assetId === 'wheat') {
+    // Warm golden wheat spike with braided grain husks & delicate fine whiskers (awns)
+    const grainMat = new THREE.MeshStandardMaterial({
+      color: palette.primary,
+      roughness: 0.75,
+    });
+    const awnMat = new THREE.MeshStandardMaterial({
+      color: palette.secondary,
+      roughness: 0.8,
+    });
+    const grainGeom = new THREE.SphereGeometry(0.032, 8, 6);
+    grainGeom.scale(0.68, 1.55, 0.58);
+    const awnGeom = new THREE.CylinderGeometry(0.002, 0.0035, 0.24, 4);
+
+    const headStartT = THREE.MathUtils.lerp(curveRes.pivotT, 1, 0.56);
+    const pairs = 11;
+    for (let i = 0; i < pairs; i++) {
+      const u = i / (pairs - 1);
+      const t = THREE.MathUtils.lerp(headStartT, 0.99, u);
+      const pt = curveRes.curve.getPoint(t);
+      const tan = curveRes.curve.getTangent(t).normalize();
+
+      const node = new THREE.Group();
+      node.position.copy(pt);
+      node.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), tan);
+      node.rotateY(roll + (i % 2) * (Math.PI * 0.5));
+
+      const s = 0.85 + Math.sin(u * Math.PI) * 0.35;
+      for (const side of [-1, 1]) {
+        const grain = new THREE.Mesh(grainGeom, grainMat);
+        grain.position.set(side * 0.026 * s, 0.02, 0);
+        grain.rotation.z = -side * 0.38;
+        grain.scale.setScalar(s);
+        grain.castShadow = true;
+        node.add(grain);
+
+        const awn = new THREE.Mesh(awnGeom, awnMat);
+        awn.position.set(side * 0.055 * s, 0.15 * s, 0);
+        awn.rotation.z = -side * 0.22;
+        node.add(awn);
+      }
+      group.add(node);
+    }
   }
 
   // Invisible generous hit sphere near the tip of the greenery so dragging works identically to flowers!

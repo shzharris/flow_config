@@ -7,10 +7,22 @@ export type FlowerAssetId =
   | 'tulip'
   | 'daisy'
   | 'peony'
+  | 'lily'
+  | 'sunflower'
   | 'ranunculus'
-  | 'hydrangea';
+  | 'hydrangea'
+  | 'babys-breath'
+  | 'lavender'
+  | 'calla-lily'
+  | 'cosmos';
 
-export type GreenAssetId = 'eucalyptus' | 'fern' | 'ivy';
+export type GreenAssetId =
+  | 'eucalyptus'
+  | 'fern'
+  | 'olive'
+  | 'pussy-willow'
+  | 'ivy'
+  | 'wheat';
 
 export type AssetId = FlowerAssetId | GreenAssetId;
 
@@ -18,7 +30,9 @@ export type VaseId =
   | 'pink-bulbous'
   | 'drip-cylinder'
   | 'mason-jar'
-  | 'blue-bowl';
+  | 'blue-bowl'
+  | 'ribbed-glass'
+  | 'terracotta-pitcher';
 
 export type MoodId =
   | 'blush-pink'

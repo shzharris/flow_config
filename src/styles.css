@@ -422,11 +422,11 @@ body,
 }
 
 .flowers-grid {
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
 }
 
 .vase-grid {
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(3, 1fr);
 }
 
 .greens-grid {
@@ -601,12 +601,12 @@ body,
     padding-bottom: 4px;
   }
 
-  .flowers-grid,
-  .greens-grid {
-    grid-template-columns: repeat(3, 1fr);
+  .flowers-grid {
+    grid-template-columns: repeat(4, 1fr);
   }
 
+  .greens-grid,
   .vase-grid {
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: repeat(3, 1fr);
   }
 }

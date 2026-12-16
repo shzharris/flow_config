@@ -293,6 +293,86 @@ export function createBlueBowlTexture(seed: number): THREE.CanvasTexture {
   });
 }
 
+export function createTerracottaTexture(seed: number): THREE.CanvasTexture {
+  const key = `vase-terracotta:${seed & 31}`;
+  return getOrCreate(key, () => {
+    const [canvas, ctx] = makeCanvas(512, 512);
+    const rng = createRng('vaseClay', seed & 31);
+
+    const grad = ctx.createLinearGradient(0, 0, 0, 512);
+    grad.addColorStop(0, '#de9f82');
+    grad.addColorStop(0.5, '#d18d6e');
+    grad.addColorStop(1, '#ba7659');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 512, 512);
+
+    // Warm kiln-fired mineral mottling
+    for (let i = 0; i < 40; i++) {
+      const cx = rngRange(rng, 0, 512);
+      const cy = rngRange(rng, 0, 512);
+      const r = rngRange(rng, 30, 100);
+      const rad = ctx.createRadialGradient(cx, cy, 4, cx, cy, r);
+      rad.addColorStop(0, i % 2 === 0 ? '#ecc2ab' : '#9f5e44');
+      rad.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.globalAlpha = rngRange(rng, 0.08, 0.16);
+      ctx.fillStyle = rad;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Fine earthen grit speckles
+    for (let i = 0; i < 520; i++) {
+      ctx.globalAlpha = rngRange(rng, 0.08, 0.22);
+      ctx.fillStyle = i % 3 === 0 ? '#f3dfd0' : '#7a4531';
+      ctx.beginPath();
+      ctx.arc(rngRange(rng, 0, 512), rngRange(rng, 0, 512), rngRange(rng, 0.6, 1.9), 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.needsUpdate = true;
+    return tex;
+  });
+}
+
+export function createSunflowerDiscTexture(centerHex: string, seed: number): THREE.CanvasTexture {
+  const key = `sunflower-disc:${centerHex}:${seed & 15}`;
+  return getOrCreate(key, () => {
+    const [canvas, ctx] = makeCanvas(256, 256);
+    const rng = createRng('sfDisc', centerHex, seed & 15);
+
+    const grad = ctx.createRadialGradient(128, 128, 12, 128, 128, 126);
+    grad.addColorStop(0, '#442815');
+    grad.addColorStop(0.65, centerHex);
+    grad.addColorStop(0.9, '#8a5d2a');
+    grad.addColorStop(1, '#c8922d');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 256, 256);
+
+    // Fibonacci phyllotaxis seed dots
+    const golden = 2.3999632;
+    for (let i = 0; i < 180; i++) {
+      const r = Math.sqrt(i / 180) * 114;
+      const a = i * golden;
+      const x = 128 + Math.cos(a) * r;
+      const y = 128 + Math.sin(a) * r;
+      ctx.globalAlpha = 0.45 + rngRange(rng, 0, 0.35);
+      ctx.fillStyle = i > 135 ? '#c7933a' : i % 2 === 0 ? '#3a2011' : '#754b27';
+      ctx.beginPath();
+      ctx.arc(x, y, 2.2 + (i / 180) * 1.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.needsUpdate = true;
+    return tex;
+  });
+}
+
 export function createMoodBackgroundTexture(innerHex: string, outerHex: string): THREE.CanvasTexture {
   const key = `mood-bg:${innerHex}:${outerHex}`;
   return getOrCreate(key, () => {
