@@ -1,46 +1,43 @@
 import * as THREE from 'three';
 import { ASSET_MAP } from '../../data/catalog';
 import { createRng, rngRange } from './prng';
-import { createLeafTexture } from './textures';
+import {
+  createBotanicalLeafTextureSet,
+  createStemTextureSet,
+  type LeafStyle,
+} from './textures';
 import type { StemCurveResult } from '../VaseConstraint';
 import type { AssetId, GreenAssetId } from '../../types/bouquet';
 
 /**
- * Generates an organic leaf blade BufferGeometry growing along +Y from origin.
+ * Generates an arched, softly folded botanical leaf card geometry (UV [0..1]x[0..1])
+ * whose exact silhouette is carved cleanly by the 512x512 alphaMap!
  */
-function createLeafBladeGeometry(
+function createArchedLeafCardGeometry(
   width: number,
   length: number,
-  shape: 'round' | 'lance' | 'ivy'
+  archDrop: number,
+  vFold = 0.018
 ): THREE.BufferGeometry {
-  const segU = 6;
-  const segV = 8;
+  const segU = 8;
+  const segV = 10;
   const positions: number[] = [];
   const uvs: number[] = [];
   const indices: number[] = [];
 
   for (let iv = 0; iv <= segV; iv++) {
-    const v = iv / segV;
-    let profile = Math.sin(v * Math.PI);
-    if (shape === 'round') {
-      // Eucalyptus silver-dollar rounded coin leaf
-      profile = Math.pow(Math.sin(Math.pow(v, 0.85) * Math.PI), 0.72);
-    } else if (shape === 'lance') {
-      // Narrow fern / flower stem leaf
-      profile = Math.sin(Math.pow(v, 0.7) * Math.PI) * (1 - 0.35 * v);
-    } else if (shape === 'ivy') {
-      // 3-lobed heart-ish ivy leaf silhouette
-      const lobe = 1 + 0.36 * Math.sin(v * Math.PI * 2.4) * Math.sin(v * Math.PI);
-      profile = Math.sin(Math.pow(v, 0.65) * Math.PI) * lobe;
-    }
-
-    const halfW = width * 0.5 * Math.max(0.03, profile);
+    const v = iv / segV; // 0 = base, 1 = tip
     for (let iu = 0; iu <= segU; iu++) {
       const u = iu / segU;
-      const s = u * 2 - 1;
-      const x = s * halfW;
+      const s = u * 2 - 1; // -1..1
+
+      const x = s * width * 0.5;
       const y = v * length;
-      const z = (1 - Math.abs(s)) * 0.014 * Math.sin(v * Math.PI) - Math.pow(v, 2) * length * 0.12;
+      // Gentle V-fold along central midrib + graceful natural downward arch toward tip
+      const foldZ = Math.abs(s) * vFold * Math.sin(v * Math.PI);
+      const droopZ = -archDrop * Math.pow(v, 2.0);
+      const z = foldZ + droopZ;
+
       positions.push(x, y, z);
       uvs.push(u, v);
     }
@@ -64,9 +61,33 @@ function createLeafBladeGeometry(
   return geom;
 }
 
+function makeBotanicalLeafMaterial(
+  style: LeafStyle,
+  primary: string,
+  secondary: string,
+  veinHex: string,
+  seed: number,
+  opts?: { roughness?: number; sheen?: number; bumpScale?: number }
+): THREE.MeshPhysicalMaterial {
+  const texSet = createBotanicalLeafTextureSet(style, primary, secondary, veinHex, seed);
+  return new THREE.MeshPhysicalMaterial({
+    map: texSet.map,
+    bumpMap: texSet.bumpMap,
+    bumpScale: opts?.bumpScale ?? 0.022,
+    alphaMap: texSet.alphaMap,
+    alphaTest: 0.48,
+    roughness: opts?.roughness ?? 0.54,
+    metalness: 0.0,
+    sheen: opts?.sheen ?? 0.34,
+    sheenRoughness: 0.72,
+    sheenColor: new THREE.Color(primary).lerp(new THREE.Color('#eef5ee'), 0.45),
+    side: THREE.DoubleSide,
+  });
+}
+
 /**
- * Builds the curved botanical stem mesh along the full curve (including underwater segment),
- * plus subtle stem leaves for flowers.
+ * Builds the curved fibrous botanical stem mesh along the full curve (including underwater segment),
+ * plus realistic petiole-mounted serrated stem leaves for flowers.
  */
 export function buildStemTubeAndLeaves(
   assetId: AssetId,
@@ -77,49 +98,81 @@ export function buildStemTubeAndLeaves(
   const asset = ASSET_MAP[assetId];
   const rng = createRng('stem', assetId, seed);
 
-  const stemMat = new THREE.MeshStandardMaterial({
-    color: asset.stemColor,
-    roughness: 0.72,
+  const stemTex = createStemTextureSet(asset.stemColor, seed);
+  const stemMat = new THREE.MeshPhysicalMaterial({
+    map: stemTex.map,
+    bumpMap: stemTex.bumpMap,
+    bumpScale: 0.008,
+    roughness: 0.66,
     metalness: 0.0,
+    sheen: 0.16,
   });
 
-  const tubeGeom = new THREE.TubeGeometry(curveRes.curve, 28, asset.stemRadius, 8, false);
+  const tubeGeom = new THREE.TubeGeometry(curveRes.curve, 30, asset.stemRadius, 9, false);
   const tubeMesh = new THREE.Mesh(tubeGeom, stemMat);
   tubeMesh.castShadow = true;
   tubeMesh.receiveShadow = true;
   tubeMesh.userData.isStemBody = true;
   group.add(tubeMesh);
 
-  // For flowers, attach 2 small natural leaves along the exposed upper stem
-  if (asset.category === 'flower') {
-    const leafTex = createLeafTexture('#6e9168', '#4f704c', seed);
-    const leafMat = new THREE.MeshStandardMaterial({
-      map: leafTex,
-      roughness: 0.68,
-      side: THREE.DoubleSide,
-    });
-    const bladeGeom = createLeafBladeGeometry(0.14, 0.28, 'lance');
+  // Attach natural petiole-mounted serrated foliage leaves to flower stems (skip minimalist babys-breath / lavender)
+  if (asset.category === 'flower' && assetId !== 'babys-breath' && assetId !== 'lavender') {
+    const leafMat = makeBotanicalLeafMaterial(
+      'serrated-rose',
+      '#61875a',
+      '#42633e',
+      '#b7cfad',
+      seed,
+      { roughness: 0.44, sheen: 0.25, bumpScale: 0.024 }
+    );
+    const bladeGeom = createArchedLeafCardGeometry(0.16, 0.26, 0.045, 0.016);
+    const petioleGeom = new THREE.CylinderGeometry(0.006, 0.008, 0.085, 6);
+    petioleGeom.translate(0, 0.042, 0);
 
     const leafTs = [
       THREE.MathUtils.lerp(curveRes.pivotT, 1, 0.34),
-      THREE.MathUtils.lerp(curveRes.pivotT, 1, 0.60),
+      THREE.MathUtils.lerp(curveRes.pivotT, 1, 0.58),
     ];
 
     leafTs.forEach((t, idx) => {
       const pt = curveRes.curve.getPoint(t);
       const tan = curveRes.curve.getTangent(t).normalize();
-      const holder = new THREE.Group();
-      holder.position.copy(pt);
-      holder.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), tan);
+      const node = new THREE.Group();
+      node.position.copy(pt);
+      node.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), tan);
+      node.rotateY(idx * Math.PI + rngRange(rng, -0.45, 0.45));
 
-      const leaf = new THREE.Mesh(bladeGeom, leafMat);
-      leaf.rotation.y = idx * Math.PI + rngRange(rng, -0.5, 0.5);
-      leaf.rotation.x = 0.85 + rngRange(rng, -0.15, 0.15);
-      const s = rngRange(rng, 0.8, 1.05);
-      leaf.scale.setScalar(s);
-      leaf.castShadow = true;
-      holder.add(leaf);
-      group.add(holder);
+      // Slender outward petiole cleanly separating the leaf blade from the stem tube
+      const spray = new THREE.Group();
+      spray.rotation.x = 0.78 + rngRange(rng, -0.1, 0.12);
+
+      const petiole = new THREE.Mesh(petioleGeom, stemMat);
+      spray.add(petiole);
+
+      const mainLeaf = new THREE.Mesh(bladeGeom, leafMat);
+      mainLeaf.position.y = 0.078;
+      mainLeaf.rotation.x = 0.24;
+      const s = rngRange(rng, 0.78, 1.0);
+      mainLeaf.scale.setScalar(s);
+      mainLeaf.castShadow = true;
+      mainLeaf.receiveShadow = true;
+      spray.add(mainLeaf);
+
+      // Compound side leaflets for rose / peony / hydrangea
+      if (assetId === 'rose' || assetId === 'peony' || assetId === 'hydrangea') {
+        for (const side of [-1, 1]) {
+          const sideLeaf = new THREE.Mesh(bladeGeom, leafMat);
+          sideLeaf.position.set(side * 0.024, 0.052, 0);
+          sideLeaf.rotation.z = -side * 0.85;
+          sideLeaf.rotation.x = 0.28;
+          sideLeaf.scale.setScalar(s * 0.62);
+          sideLeaf.castShadow = true;
+          spray.add(sideLeaf);
+        }
+      }
+
+      node.add(spray);
+      group.add(node);
     });
   }
 
@@ -127,7 +180,7 @@ export function buildStemTubeAndLeaves(
 }
 
 /**
- * Builds rich greenery foliage directly along the exposed upper stem curve for green assets.
+ * Builds rich, realistic botanical greenery directly along the curved upper stem for all 6 greens.
  */
 export function buildGreenFoliageAlongStem(
   assetId: GreenAssetId,
@@ -141,18 +194,22 @@ export function buildGreenFoliageAlongStem(
   const palette = asset.palettes[colorShift % asset.palettes.length] ?? asset.palettes[0];
   const rng = createRng('green', assetId, seed);
 
-  const leafTex = createLeafTexture(palette.primary, palette.secondary, seed);
-  const leafMat = new THREE.MeshStandardMaterial({
-    map: leafTex,
-    roughness: 0.68,
-    metalness: 0.0,
-    side: THREE.DoubleSide,
-  });
-
   const startT = THREE.MathUtils.lerp(curveRes.pivotT, 1, 0.14);
 
   if (assetId === 'eucalyptus') {
-    const coinGeom = createLeafBladeGeometry(0.27, 0.28, 'round');
+    const leafMat = makeBotanicalLeafMaterial(
+      'eucalyptus',
+      palette.primary,
+      palette.secondary,
+      '#dce7df',
+      seed,
+      { roughness: 0.68, sheen: 0.52, bumpScale: 0.02 }
+    );
+    const coinGeom = createArchedLeafCardGeometry(0.28, 0.27, 0.032, 0.02);
+    const petioleMat = new THREE.MeshStandardMaterial({ color: '#7a8a7e', roughness: 0.75 });
+    const petioleGeom = new THREE.CylinderGeometry(0.005, 0.006, 0.038, 5);
+    petioleGeom.translate(0, 0.019, 0);
+
     const pairs = 10;
     for (let i = 0; i < pairs; i++) {
       const u = i / (pairs - 1);
@@ -163,32 +220,47 @@ export function buildGreenFoliageAlongStem(
       const node = new THREE.Group();
       node.position.copy(pt);
       node.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), tan);
-      node.rotateY(roll + i * 1.12);
+      node.rotateY(roll + i * 1.18);
 
-      // Opposite pair of rounded eucalyptus coins, tapering nicely toward tip
-      const size = (1.12 - u * 0.52) * rngRange(rng, 0.9, 1.1);
+      const size = (1.14 - u * 0.56) * rngRange(rng, 0.9, 1.08);
       for (const side of [-1, 1]) {
+        const branch = new THREE.Group();
+        branch.rotation.y = side > 0 ? 0 : Math.PI;
+        branch.rotation.x = 0.85 + rngRange(rng, -0.15, 0.15);
+
+        const pet = new THREE.Mesh(petioleGeom, petioleMat);
+        branch.add(pet);
+
         const leaf = new THREE.Mesh(coinGeom, leafMat);
-        leaf.rotation.y = side > 0 ? 0 : Math.PI;
-        leaf.rotation.x = 0.88 + rngRange(rng, -0.18, 0.18);
+        leaf.position.y = 0.032;
         leaf.scale.setScalar(size);
         leaf.castShadow = true;
         leaf.receiveShadow = true;
-        node.add(leaf);
+        branch.add(leaf);
+        node.add(branch);
       }
       group.add(node);
     }
 
-    // Terminal tip coin
+    // Tender young tip coin
     const tipPt = curveRes.curve.getPoint(1);
     const tipTan = curveRes.curve.getTangent(1).normalize();
     const tip = new THREE.Mesh(coinGeom, leafMat);
     tip.position.copy(tipPt);
     tip.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), tipTan);
-    tip.scale.setScalar(0.55);
+    tip.scale.setScalar(0.5);
+    tip.castShadow = true;
     group.add(tip);
   } else if (assetId === 'fern') {
-    const pinnaGeom = createLeafBladeGeometry(0.085, 0.34, 'lance');
+    const leafMat = makeBotanicalLeafMaterial(
+      'fern-pinna',
+      palette.primary,
+      palette.secondary,
+      '#b6d49f',
+      seed,
+      { roughness: 0.48, sheen: 0.28, bumpScale: 0.026 }
+    );
+    const pinnaGeom = createArchedLeafCardGeometry(0.14, 0.36, 0.055, 0.012);
     const pairs = 15;
     for (let i = 0; i < pairs; i++) {
       const u = i / (pairs - 1);
@@ -201,22 +273,34 @@ export function buildGreenFoliageAlongStem(
       node.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), tan);
       node.rotateY(roll);
 
-      // Classic fern frond bell silhouette (widest near lower-middle, pointed at tip)
       const frondEnv = Math.sin(Math.pow(u, 0.65) * Math.PI * 0.92 + 0.16);
-      const scaleLen = Math.max(0.22, frondEnv * 1.15);
+      const scaleLen = Math.max(0.24, frondEnv * 1.18);
 
       for (const side of [-1, 1]) {
         const pinna = new THREE.Mesh(pinnaGeom, leafMat);
         pinna.rotation.y = side > 0 ? Math.PI * 0.48 : -Math.PI * 0.48;
-        pinna.rotation.x = 1.05 - u * 0.35;
-        pinna.scale.set(0.85, scaleLen, 1);
+        pinna.rotation.x = 1.06 - u * 0.34;
+        pinna.scale.set(0.88, scaleLen, 1);
         pinna.castShadow = true;
+        pinna.receiveShadow = true;
         node.add(pinna);
       }
       group.add(node);
     }
   } else if (assetId === 'ivy') {
-    const ivyGeom = createLeafBladeGeometry(0.22, 0.24, 'ivy');
+    const leafMat = makeBotanicalLeafMaterial(
+      'ivy-lobed',
+      palette.primary,
+      palette.secondary,
+      '#e4edd8',
+      seed,
+      { roughness: 0.36, sheen: 0.24, bumpScale: 0.028 }
+    );
+    const ivyGeom = createArchedLeafCardGeometry(0.26, 0.27, 0.04, 0.022);
+    const petioleMat = new THREE.MeshStandardMaterial({ color: '#587852', roughness: 0.72 });
+    const petioleGeom = new THREE.CylinderGeometry(0.005, 0.006, 0.055, 5);
+    petioleGeom.translate(0, 0.027, 0);
+
     const count = 11;
     for (let i = 0; i < count; i++) {
       const u = i / (count - 1);
@@ -227,21 +311,40 @@ export function buildGreenFoliageAlongStem(
       const node = new THREE.Group();
       node.position.copy(pt);
       node.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), tan);
-      node.rotateY(roll + (i % 2 === 0 ? 0.8 : -0.8) + rngRange(rng, -0.3, 0.3));
+      node.rotateY(roll + (i % 2 === 0 ? 0.85 : -0.85) + rngRange(rng, -0.25, 0.25));
+
+      const branch = new THREE.Group();
+      branch.rotation.x = 0.72 + rngRange(rng, -0.14, 0.18);
+
+      const pet = new THREE.Mesh(petioleGeom, petioleMat);
+      branch.add(pet);
 
       const leaf = new THREE.Mesh(ivyGeom, leafMat);
-      leaf.rotation.x = 0.72 + rngRange(rng, -0.15, 0.2);
-      const size = (1.05 - u * 0.48) * rngRange(rng, 0.9, 1.1);
+      leaf.position.y = 0.048;
+      const size = (1.06 - u * 0.46) * rngRange(rng, 0.9, 1.08);
       leaf.scale.setScalar(size);
       leaf.castShadow = true;
       leaf.receiveShadow = true;
-      node.add(leaf);
+      branch.add(leaf);
+
+      node.add(branch);
       group.add(node);
     }
   } else if (assetId === 'olive') {
-    // Slender French-style olive branch with paired narrow silvery-sage lance leaves + tiny olives
-    const oliveLeafGeom = createLeafBladeGeometry(0.095, 0.32, 'lance');
-    const berryMat = new THREE.MeshStandardMaterial({ color: '#6b7e58', roughness: 0.52 });
+    const leafMat = makeBotanicalLeafMaterial(
+      'olive-lance',
+      palette.primary,
+      palette.secondary,
+      '#dce3d4',
+      seed,
+      { roughness: 0.58, sheen: 0.46, bumpScale: 0.02 }
+    );
+    const oliveLeafGeom = createArchedLeafCardGeometry(0.11, 0.34, 0.048, 0.014);
+    const berryMat = new THREE.MeshPhysicalMaterial({
+      color: '#6b7e58',
+      roughness: 0.34,
+      clearcoat: 0.35,
+    });
     const pairs = 9;
 
     for (let i = 0; i < pairs; i++) {
@@ -255,19 +358,19 @@ export function buildGreenFoliageAlongStem(
       node.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), tan);
       node.rotateY(roll + i * 1.42);
 
-      const scale = (1.06 - u * 0.38) * rngRange(rng, 0.9, 1.1);
+      const scale = (1.08 - u * 0.38) * rngRange(rng, 0.9, 1.08);
       for (const side of [-1, 1]) {
         const leaf = new THREE.Mesh(oliveLeafGeom, leafMat);
         leaf.rotation.y = side > 0 ? 0 : Math.PI;
-        leaf.rotation.x = 0.68 + rngRange(rng, -0.14, 0.14);
+        leaf.rotation.x = 0.66 + rngRange(rng, -0.14, 0.14);
         leaf.scale.setScalar(scale);
         leaf.castShadow = true;
+        leaf.receiveShadow = true;
         node.add(leaf);
       }
 
-      // Add subtle olive drupes on 3 mid-branch nodes
       if (i === 2 || i === 5 || i === 7) {
-        const berry = new THREE.Mesh(new THREE.SphereGeometry(0.036, 10, 8), berryMat);
+        const berry = new THREE.Mesh(new THREE.SphereGeometry(0.036, 12, 10), berryMat);
         berry.scale.set(0.85, 1.25, 0.85);
         berry.position.set(0.045, 0.02, 0.03);
         berry.castShadow = true;
@@ -276,19 +379,20 @@ export function buildGreenFoliageAlongStem(
       group.add(node);
     }
   } else if (assetId === 'pussy-willow') {
-    // Silky silver/blush fuzzy oval catkins alternating along a graceful reddish-brown wand
-    const catkinMat = new THREE.MeshStandardMaterial({
+    const catkinMat = new THREE.MeshPhysicalMaterial({
       color: palette.primary,
       roughness: 0.92,
-      metalness: 0.0,
+      sheen: 0.85,
+      sheenRoughness: 0.65,
+      sheenColor: new THREE.Color('#ffffff'),
     });
     const scaleMat = new THREE.MeshStandardMaterial({
       color: palette.center,
-      roughness: 0.78,
+      roughness: 0.72,
     });
-    const catkinGeom = new THREE.SphereGeometry(0.042, 10, 8);
+    const catkinGeom = new THREE.SphereGeometry(0.044, 12, 10);
     catkinGeom.scale(0.8, 1.48, 0.8);
-    const bractGeom = new THREE.ConeGeometry(0.028, 0.048, 6);
+    const bractGeom = new THREE.ConeGeometry(0.028, 0.05, 7);
 
     const count = 12;
     for (let i = 0; i < count; i++) {
@@ -304,14 +408,14 @@ export function buildGreenFoliageAlongStem(
 
       const s = 1.05 - u * 0.42;
       const bud = new THREE.Mesh(catkinGeom, catkinMat);
-      bud.position.set(0, 0.035 * s, 0.032 * s);
+      bud.position.set(0, 0.036 * s, 0.034 * s);
       bud.rotation.x = 0.52;
       bud.scale.setScalar(s);
       bud.castShadow = true;
       node.add(bud);
 
       const bract = new THREE.Mesh(bractGeom, scaleMat);
-      bract.position.set(0, 0.005, 0.02 * s);
+      bract.position.set(0, 0.005, 0.022 * s);
       bract.rotation.x = 0.65;
       bract.scale.setScalar(s);
       node.add(bract);
@@ -319,21 +423,25 @@ export function buildGreenFoliageAlongStem(
       group.add(node);
     }
   } else if (assetId === 'wheat') {
-    // Warm golden wheat spike with braided grain husks & delicate fine whiskers (awns)
-    const grainMat = new THREE.MeshStandardMaterial({
-      color: palette.primary,
-      roughness: 0.75,
+    const grainTex = createStemTextureSet(palette.primary, seed);
+    const grainMat = new THREE.MeshPhysicalMaterial({
+      map: grainTex.map,
+      bumpMap: grainTex.bumpMap,
+      bumpScale: 0.015,
+      roughness: 0.7,
+      sheen: 0.35,
+      sheenColor: new THREE.Color(palette.center),
     });
     const awnMat = new THREE.MeshStandardMaterial({
       color: palette.secondary,
-      roughness: 0.8,
+      roughness: 0.78,
     });
-    const grainGeom = new THREE.SphereGeometry(0.032, 8, 6);
+    const grainGeom = new THREE.SphereGeometry(0.034, 9, 7);
     grainGeom.scale(0.68, 1.55, 0.58);
-    const awnGeom = new THREE.CylinderGeometry(0.002, 0.0035, 0.24, 4);
+    const awnGeom = new THREE.CylinderGeometry(0.002, 0.0035, 0.25, 4);
 
-    const headStartT = THREE.MathUtils.lerp(curveRes.pivotT, 1, 0.56);
-    const pairs = 11;
+    const headStartT = THREE.MathUtils.lerp(curveRes.pivotT, 1, 0.54);
+    const pairs = 12;
     for (let i = 0; i < pairs; i++) {
       const u = i / (pairs - 1);
       const t = THREE.MathUtils.lerp(headStartT, 0.99, u);
@@ -355,7 +463,7 @@ export function buildGreenFoliageAlongStem(
         node.add(grain);
 
         const awn = new THREE.Mesh(awnGeom, awnMat);
-        awn.position.set(side * 0.055 * s, 0.15 * s, 0);
+        awn.position.set(side * 0.055 * s, 0.155 * s, 0);
         awn.rotation.z = -side * 0.22;
         node.add(awn);
       }
@@ -363,7 +471,6 @@ export function buildGreenFoliageAlongStem(
     }
   }
 
-  // Invisible generous hit sphere near the tip of the greenery so dragging works identically to flowers!
   const hitPos = curveRes.curve.getPoint(0.88);
   const hitbox = new THREE.Mesh(
     new THREE.SphereGeometry(asset.headRadius, 10, 8),

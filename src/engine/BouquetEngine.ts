@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { ASSET_MAP, MOOD_MAP } from '../data/catalog';
 import { CameraRig } from './CameraRig';
 import { StageManager } from './StageManager';
@@ -83,6 +84,7 @@ export class BouquetEngine {
   private managedStems = new Map<string, ManagedStem>();
 
   private resizeObserver: ResizeObserver;
+  private envRT: THREE.WebGLRenderTarget;
   private rafId = 0;
   private clock = new THREE.Clock();
   private disposed = false;
@@ -111,6 +113,16 @@ export class BouquetEngine {
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
+
+    // Soft studio PMREM environment gives physical petals, waxy leaves, ceramic & glass natural light roll-off
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    const roomEnv = new RoomEnvironment();
+    this.envRT = pmrem.fromScene(roomEnv, 0.04);
+    this.scene.environment = this.envRT.texture;
+    this.scene.environmentIntensity = 0.42;
+    roomEnv.dispose();
+    pmrem.dispose();
+
     this.stage = new StageManager(this.scene, initialSeed);
     this.scene.add(this.vaseGroup);
     this.scene.add(this.stemsGroup);
@@ -520,6 +532,7 @@ export class BouquetEngine {
     }
     this.managedStems.clear();
     disposeObjectTree(this.vaseGroup);
+    this.envRT.dispose();
 
     this.renderer.dispose();
     if (this.renderer.domElement.parentNode === this.container) {

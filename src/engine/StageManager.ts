@@ -174,9 +174,10 @@ export class StageManager {
 
     this.keyLight.color.set(mood.lightTint);
     this.rimLight.color.set(mood.rimTint);
-    this.hemiLight.intensity = mood.isDark ? 0.75 : 1.28;
-    this.keyLight.intensity = mood.isDark ? 1.45 : 1.25;
-    this.rimLight.intensity = mood.isDark ? 0.95 : 0.65;
+    this.hemiLight.intensity = mood.isDark ? 0.65 : 1.05;
+    this.keyLight.intensity = mood.isDark ? 1.55 : 1.38;
+    this.rimLight.intensity = mood.isDark ? 1.05 : 0.78;
+    this.scene.environmentIntensity = mood.isDark ? 0.28 : 0.44;
 
     this.bokehOrbs.forEach((orb, idx) => {
       const col = mood.bokehColors[idx % mood.bokehColors.length];

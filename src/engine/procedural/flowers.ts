@@ -2,47 +2,54 @@ import * as THREE from 'three';
 import { ASSET_MAP } from '../../data/catalog';
 import { createRng, rngRange } from './prng';
 import {
-  createSunflowerDiscTexture,
-  createWatercolorPetalTexture,
+  createBotanicalPetalTextureSet,
+  createPollenDiscTextureSet,
+  type PetalStyle,
 } from './textures';
 import type { FlowerAssetId } from '../../types/bouquet';
 
 /**
- * Parametric cupped/curled petal BufferGeometry growing from origin (0,0,0) upward along +Y.
+ * Generates a curved, gently cupped botanical petal mesh whose UV [0..1]x[0..1]
+ * maps cleanly to the 512x512 diffuse, bump, and alphaMap textures.
+ * Supports natural upper-rim reflex curl (like real garden roses) and organic silk waves.
  */
-function createCuppedPetalGeometry(
+function createBotanicalPetalGeometry(
   width: number,
   length: number,
   cupDepth: number,
   tipCurl: number,
-  tipPointiness = 0.35,
+  reflexEdge = 0,
   ruffle = 0
 ): THREE.BufferGeometry {
-  const segU = 8;
-  const segV = 10;
+  const segU = 10;
+  const segV = 12;
   const positions: number[] = [];
   const uvs: number[] = [];
   const indices: number[] = [];
 
   for (let iv = 0; iv <= segV; iv++) {
     const v = iv / segV; // 0 = base, 1 = tip
-    // Fuller, velvety rounded botanical petal silhouette
-    const sinProfile = Math.sin(Math.pow(v, 0.58) * Math.PI);
-    const tipPinch = 1 - tipPointiness * Math.pow(v, 2.6);
-    const halfW = width * 0.5 * Math.max(0.08, Math.pow(Math.max(0, sinProfile), 0.78) * tipPinch);
+    // Subtle organic narrowing at very base so stem attachment stays clean
+    const baseTaper = 0.42 + 0.58 * Math.min(1, Math.pow(v * 2.2, 0.6));
+    const halfW = width * 0.5 * baseTaper;
 
     for (let iu = 0; iu <= segU; iu++) {
-      const u = iu / segU; // 0..1 across width
+      const u = iu / segU;
       const s = u * 2 - 1; // -1..1
 
       const x = s * halfW;
       const y = v * length;
-      // Cupping across width + outward curl along length + optional peony/cosmos ruffle
-      const cupZ = (1 - s * s) * cupDepth * Math.sin(v * Math.PI);
-      const archZ = -tipCurl * Math.pow(v, 2.1);
-      const ruffleZ = ruffle > 0 ? Math.sin(s * Math.PI * 2.5) * ruffle * Math.pow(v, 2) : 0;
-      const z = cupZ + archZ + ruffleZ;
 
+      // Natural transverse cupping (bowls inward)
+      const cupZ = (1 - s * s) * cupDepth * Math.sin(v * Math.PI);
+      // Graceful longitudinal outward arch
+      const archZ = -tipCurl * Math.pow(v, 2.0);
+      // Classic garden-rose reflex: outer upper corners curl gently backward!
+      const reflexZ = reflexEdge > 0 ? -reflexEdge * Math.pow(v, 2.8) * (0.35 + 0.65 * s * s) : 0;
+      // Silky wavy margin ruffle (peony / cosmos)
+      const ruffleZ = ruffle > 0 ? Math.sin(s * Math.PI * 2.5) * ruffle * Math.pow(v, 1.9) : 0;
+
+      const z = cupZ + archZ + reflexZ + ruffleZ;
       positions.push(x, y, z);
       uvs.push(u, v);
     }
@@ -66,47 +73,88 @@ function createCuppedPetalGeometry(
   return geom;
 }
 
-function makePetalMaterial(
-  primary: string,
-  secondary: string,
-  seed: number,
-  tintFactor = 1.0
-): THREE.MeshStandardMaterial {
-  const tex = createWatercolorPetalTexture(primary, secondary, seed);
-  const col = new THREE.Color('#ffffff').multiplyScalar(tintFactor);
-  return new THREE.MeshStandardMaterial({
-    map: tex,
+interface PetalMaterialOptions {
+  style: PetalStyle;
+  primary: string;
+  secondary: string;
+  throat: string;
+  seed: number;
+  aoShade?: number;       // 0.72 for deep inner shadow petals -> 1.02 for luminous outer petals
+  roughness?: number;
+  sheen?: number;
+  bumpScale?: number;
+  useAlpha?: boolean;
+}
+
+function makeVelvetPetalMaterial(opts: PetalMaterialOptions): THREE.MeshPhysicalMaterial {
+  const texSet = createBotanicalPetalTextureSet(
+    opts.style,
+    opts.primary,
+    opts.secondary,
+    opts.throat,
+    opts.seed
+  );
+  const shade = opts.aoShade ?? 1.0;
+  const col = new THREE.Color('#ffffff').multiplyScalar(shade);
+  const sheenColor = new THREE.Color(opts.primary).lerp(new THREE.Color('#ffffff'), 0.45);
+
+  return new THREE.MeshPhysicalMaterial({
+    map: texSet.map,
+    bumpMap: texSet.bumpMap,
+    bumpScale: opts.bumpScale ?? 0.022,
+    alphaMap: opts.useAlpha === false ? undefined : texSet.alphaMap,
+    alphaTest: opts.useAlpha === false ? 0 : 0.46,
     color: col,
-    roughness: 0.62,
+    roughness: opts.roughness ?? 0.56,
     metalness: 0.0,
+    sheen: opts.sheen ?? 0.52,
+    sheenRoughness: 0.62,
+    sheenColor,
     side: THREE.DoubleSide,
   });
 }
 
+function createPlanarUvDomeGeometry(radius: number, heightScale: number): THREE.BufferGeometry {
+  const geom = new THREE.SphereGeometry(radius, 28, 16, 0, Math.PI * 2, 0, Math.PI * 0.65);
+  geom.scale(1, heightScale, 1);
+  const pos = geom.attributes.position;
+  const uv = geom.attributes.uv;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const z = pos.getZ(i);
+    uv.setXY(i, 0.5 + x / (radius * 2.04), 0.5 + z / (radius * 2.04));
+  }
+  uv.needsUpdate = true;
+  geom.computeVertexNormals();
+  return geom;
+}
+
 function addGreenCalyx(group: THREE.Group, scale = 1.0): void {
-  const calyxMat = new THREE.MeshStandardMaterial({
-    color: '#63845a',
-    roughness: 0.72,
+  const calyxMat = new THREE.MeshPhysicalMaterial({
+    color: '#5b7d53',
+    roughness: 0.65,
+    sheen: 0.2,
     side: THREE.DoubleSide,
   });
-  const base = new THREE.Mesh(new THREE.SphereGeometry(0.055 * scale, 10, 8), calyxMat);
-  base.scale.set(1, 0.75, 1);
-  base.position.y = -0.025 * scale;
+  const base = new THREE.Mesh(new THREE.SphereGeometry(0.052 * scale, 12, 10), calyxMat);
+  base.scale.set(1, 0.72, 1);
+  base.position.y = -0.045 * scale;
   group.add(base);
 
-  const sepalGeom = createCuppedPetalGeometry(0.048 * scale, 0.13 * scale, 0.015, 0.05, 0.85);
+  const sepalGeom = createBotanicalPetalGeometry(0.045 * scale, 0.14 * scale, 0.012, 0.055, 0.01);
   for (let i = 0; i < 5; i++) {
     const a = (i / 5) * Math.PI * 2;
     const sepal = new THREE.Mesh(sepalGeom, calyxMat);
     sepal.rotation.y = a;
-    sepal.rotation.x = 1.15;
-    sepal.position.y = -0.01 * scale;
+    sepal.rotation.x = 1.32;
+    sepal.position.y = -0.025 * scale;
     group.add(sepal);
   }
 }
 
 /**
- * Generates a complete deterministic 3D flower head centered at local origin growing along +Y.
+ * Generates a complete deterministic 3D flower head with PBR botanical textures,
+ * velvet sheen, micro-vein bump relief, and 3-tier inner-cup ambient occlusion depth.
  */
 export function createFlowerHead(
   assetId: FlowerAssetId,
@@ -118,51 +166,106 @@ export function createFlowerHead(
   const palette = asset.palettes[colorShift % asset.palettes.length] ?? asset.palettes[0];
   const rng = createRng('flower', assetId, seed);
 
-  const outerMat = makePetalMaterial(palette.primary, palette.secondary, seed, 1.0);
-  const innerMat = makePetalMaterial(palette.secondary, palette.center, seed + 7, 0.96);
-
   if (assetId === 'rose') {
-    addGreenCalyx(group, 1.0);
-    const total = 30;
-    const golden = 2.3999632;
-    const geomInner = createCuppedPetalGeometry(0.17, 0.21, 0.055, 0.015, 0.04);
-    const geomOuter = createCuppedPetalGeometry(0.27, 0.27, 0.06, 0.075, 0.03, 0.01);
+    addGreenCalyx(group, 1.05);
+    const coreMat = makeVelvetPetalMaterial({
+      style: 'velvet-round',
+      primary: palette.secondary,
+      secondary: palette.center,
+      throat: palette.center,
+      seed,
+      aoShade: 0.78,
+      sheen: 0.65,
+      bumpScale: 0.02,
+    });
+    const midMat = makeVelvetPetalMaterial({
+      style: 'velvet-round',
+      primary: palette.primary,
+      secondary: palette.secondary,
+      throat: palette.center,
+      seed: seed + 1,
+      aoShade: 0.92,
+      sheen: 0.62,
+      bumpScale: 0.022,
+    });
+    const outerMat = makeVelvetPetalMaterial({
+      style: 'velvet-round',
+      primary: palette.primary,
+      secondary: palette.secondary,
+      throat: palette.center,
+      seed: seed + 2,
+      aoShade: 1.02,
+      sheen: 0.58,
+      bumpScale: 0.024,
+    });
 
+    // Broad, velvety overlapping rose petals with classic reflexed upper margins!
+    const geomInner = createBotanicalPetalGeometry(0.18, 0.21, 0.068, 0.01, 0.018);
+    const geomMid = createBotanicalPetalGeometry(0.25, 0.26, 0.062, 0.035, 0.048);
+    const geomOuter = createBotanicalPetalGeometry(0.30, 0.29, 0.05, 0.075, 0.078, 0.008);
+
+    const total = 34;
+    const golden = 2.3999632;
     for (let i = 0; i < total; i++) {
       const frac = i / (total - 1);
-      const angle = i * golden + rngRange(rng, -0.08, 0.08);
-      const radius = 0.012 + frac * 0.085;
-      const tilt = 0.22 + Math.pow(frac, 0.82) * 1.02;
-      const mesh = new THREE.Mesh(frac < 0.45 ? geomInner : geomOuter, frac < 0.35 ? innerMat : outerMat);
+      const angle = i * golden + rngRange(rng, -0.07, 0.07);
+      const radius = 0.008 + Math.pow(frac, 0.95) * 0.095;
+      const tilt = 0.14 + Math.pow(frac, 0.85) * 1.06;
+
+      const geom = frac < 0.32 ? geomInner : frac < 0.68 ? geomMid : geomOuter;
+      const mat = frac < 0.3 ? coreMat : frac < 0.65 ? midMat : outerMat;
 
       const pivot = new THREE.Group();
       pivot.rotation.y = angle;
-      mesh.position.set(0, 0.01 + (1 - frac) * 0.04, radius);
-      mesh.rotation.x = tilt;
-      const s = 0.68 + frac * 0.54 + rngRange(rng, -0.04, 0.04);
+      const mesh = new THREE.Mesh(geom, mat);
+      mesh.position.set(0, 0.018 + (1 - frac) * 0.045, radius);
+      mesh.rotation.x = tilt + rngRange(rng, -0.05, 0.05);
+      const s = 0.66 + frac * 0.54 + rngRange(rng, -0.03, 0.03);
       mesh.scale.set(s, s, s);
       pivot.add(mesh);
       group.add(pivot);
     }
-    group.rotation.x = 0.48;
+    group.rotation.x = 0.44;
   } else if (assetId === 'tulip') {
-    const geom = createCuppedPetalGeometry(0.19, 0.38, 0.082, -0.02, 0.45);
+    const innerMat = makeVelvetPetalMaterial({
+      style: 'cupped-waxy',
+      primary: palette.primary,
+      secondary: palette.secondary,
+      throat: palette.center,
+      seed,
+      aoShade: 0.92,
+      roughness: 0.36,
+      sheen: 0.42,
+      bumpScale: 0.016,
+    });
+    const outerMat = makeVelvetPetalMaterial({
+      style: 'cupped-waxy',
+      primary: palette.primary,
+      secondary: palette.secondary,
+      throat: palette.center,
+      seed: seed + 1,
+      aoShade: 1.02,
+      roughness: 0.38,
+      sheen: 0.45,
+      bumpScale: 0.016,
+    });
+
+    const geom = createBotanicalPetalGeometry(0.24, 0.40, 0.095, -0.015, 0.012);
     for (let ring = 0; ring < 2; ring++) {
       for (let i = 0; i < 3; i++) {
-        const angle = (i / 3) * Math.PI * 2 + ring * (Math.PI / 3) + rngRange(rng, -0.06, 0.06);
+        const angle = (i / 3) * Math.PI * 2 + ring * (Math.PI / 3) + rngRange(rng, -0.05, 0.05);
         const pivot = new THREE.Group();
         pivot.rotation.y = angle;
         const mesh = new THREE.Mesh(geom, ring === 0 ? innerMat : outerMat);
-        mesh.position.set(0, 0, ring === 0 ? 0.025 : 0.048);
-        mesh.rotation.x = ring === 0 ? 0.16 : 0.28;
-        const s = ring === 0 ? 0.95 : 1.04;
+        mesh.position.set(0, 0, ring === 0 ? 0.022 : 0.046);
+        mesh.rotation.x = ring === 0 ? 0.14 : 0.26;
+        const s = ring === 0 ? 0.96 : 1.05;
         mesh.scale.set(s, s, s);
         pivot.add(mesh);
         group.add(pivot);
       }
     }
-    // Delicate inner stamens
-    const stMat = new THREE.MeshStandardMaterial({ color: '#e9c868', roughness: 0.7 });
+    const stMat = new THREE.MeshStandardMaterial({ color: '#e8c45e', roughness: 0.65 });
     for (let i = 0; i < 5; i++) {
       const a = (i / 5) * Math.PI * 2;
       const st = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.006, 0.16, 6), stMat);
@@ -170,120 +273,232 @@ export function createFlowerHead(
       group.add(st);
     }
   } else if (assetId === 'daisy') {
-    addGreenCalyx(group, 0.9);
-    // Warm golden dotted disc center
-    const discMat = new THREE.MeshStandardMaterial({
-      color: palette.center,
-      roughness: 0.78,
+    addGreenCalyx(group, 0.92);
+
+    // High-relief Fibonacci pollen disc dome
+    const discTex = createPollenDiscTextureSet(palette.center, '#f0cb48', seed);
+    const discMat = new THREE.MeshPhysicalMaterial({
+      map: discTex.map,
+      bumpMap: discTex.bumpMap,
+      bumpScale: 0.032,
+      roughness: 0.82,
+      sheen: 0.25,
+      sheenColor: new THREE.Color('#fff1b5'),
     });
-    const disc = new THREE.Mesh(new THREE.SphereGeometry(0.125, 20, 14), discMat);
-    disc.scale.set(1, 0.48, 1);
-    disc.position.y = 0.032;
+    const disc = new THREE.Mesh(createPlanarUvDomeGeometry(0.135, 0.56), discMat);
+    disc.position.y = 0.036;
     group.add(disc);
 
-    // Subtle darker amber ring around center disc
-    const ringMat = new THREE.MeshStandardMaterial({
-      color: '#cf9224',
-      roughness: 0.8,
+    const rayMat = makeVelvetPetalMaterial({
+      style: 'narrow-ray',
+      primary: palette.primary,
+      secondary: palette.secondary,
+      throat: palette.center,
+      seed,
+      roughness: 0.48,
+      sheen: 0.4,
+      bumpScale: 0.018,
     });
-    const pollenRing = new THREE.Mesh(new THREE.TorusGeometry(0.105, 0.016, 8, 24), ringMat);
-    pollenRing.rotation.x = Math.PI / 2;
-    pollenRing.position.y = 0.034;
-    group.add(pollenRing);
-
-    const petalGeom = createCuppedPetalGeometry(0.082, 0.30, 0.01, 0.025, 0.08);
-    const petalCount = 24;
+    const petalGeom = createBotanicalPetalGeometry(0.092, 0.31, 0.012, 0.035, 0.008);
+    const petalCount = 26;
     for (let i = 0; i < petalCount; i++) {
-      const a = (i / petalCount) * Math.PI * 2 + rngRange(rng, -0.04, 0.04);
+      const a = (i / petalCount) * Math.PI * 2 + rngRange(rng, -0.03, 0.03);
       const pivot = new THREE.Group();
       pivot.rotation.y = a;
-      const p = new THREE.Mesh(petalGeom, outerMat);
-      p.position.set(0, 0.02 + (i % 2) * 0.008, 0.095);
-      p.rotation.x = 1.42 + rngRange(rng, -0.07, 0.07);
-      const lenS = rngRange(rng, 0.94, 1.08);
+      const p = new THREE.Mesh(petalGeom, rayMat);
+      p.position.set(0, 0.02 + (i % 2) * 0.009, 0.095);
+      p.rotation.x = 1.42 + (i % 2) * 0.06 + rngRange(rng, -0.06, 0.06);
+      const lenS = rngRange(rng, 0.93, 1.07);
       p.scale.set(1, lenS, 1);
       pivot.add(p);
       group.add(pivot);
     }
-    // Gentle forward face tilt so viewer sees the iconic daisy face!
-    group.rotation.x = 0.68;
+    group.rotation.x = 0.62;
   } else if (assetId === 'peony') {
-    addGreenCalyx(group, 1.15);
-    const total = 44;
-    const golden = 2.3999632;
-    const geom = createCuppedPetalGeometry(0.26, 0.28, 0.068, 0.035, 0.03, 0.024);
+    addGreenCalyx(group, 1.18);
+    const coreMat = makeVelvetPetalMaterial({
+      style: 'ruffled-silk',
+      primary: palette.secondary,
+      secondary: palette.secondary,
+      throat: palette.center,
+      seed,
+      aoShade: 0.82,
+      roughness: 0.54,
+      sheen: 0.6,
+      bumpScale: 0.026,
+    });
+    const midMat = makeVelvetPetalMaterial({
+      style: 'ruffled-silk',
+      primary: palette.primary,
+      secondary: palette.secondary,
+      throat: palette.center,
+      seed: seed + 1,
+      aoShade: 0.95,
+      roughness: 0.52,
+      sheen: 0.58,
+      bumpScale: 0.026,
+    });
+    const outerMat = makeVelvetPetalMaterial({
+      style: 'ruffled-silk',
+      primary: palette.primary,
+      secondary: palette.secondary,
+      throat: palette.center,
+      seed: seed + 2,
+      aoShade: 1.04,
+      roughness: 0.5,
+      sheen: 0.55,
+      bumpScale: 0.026,
+    });
 
-    // Subtle sunny stamen heart hidden in deep center
-    const heart = new THREE.Mesh(
-      new THREE.SphereGeometry(0.06, 12, 10),
-      new THREE.MeshStandardMaterial({ color: palette.center, roughness: 0.75 })
-    );
-    heart.position.y = 0.09;
+    // Delicate golden stamen crown nestled in peony heart
+    const stMat = new THREE.MeshStandardMaterial({ color: palette.center, roughness: 0.72 });
+    const heart = new THREE.Mesh(new THREE.SphereGeometry(0.055, 12, 10), stMat);
+    heart.scale.set(1, 0.65, 1);
+    heart.position.y = 0.085;
     group.add(heart);
 
+    const geomInner = createBotanicalPetalGeometry(0.22, 0.24, 0.065, 0.015, 0.015, 0.028);
+    const geomOuter = createBotanicalPetalGeometry(0.31, 0.30, 0.06, 0.045, 0.032, 0.034);
+
+    const total = 48;
+    const golden = 2.3999632;
     for (let i = 0; i < total; i++) {
       const frac = i / (total - 1);
-      const a = i * golden + rngRange(rng, -0.12, 0.12);
-      const radius = 0.02 + frac * 0.11;
-      const tilt = 0.25 + Math.pow(frac, 0.8) * 1.18;
+      const a = i * golden + rngRange(rng, -0.1, 0.1);
+      const radius = 0.016 + frac * 0.115;
+      const tilt = 0.22 + Math.pow(frac, 0.78) * 1.18;
+
+      const mat = frac < 0.28 ? coreMat : frac < 0.62 ? midMat : outerMat;
+      const geom = frac < 0.4 ? geomInner : geomOuter;
+
       const pivot = new THREE.Group();
       pivot.rotation.y = a;
-
-      const mesh = new THREE.Mesh(geom, frac < 0.32 ? innerMat : outerMat);
-      mesh.position.set(0, 0.02 + (1 - frac) * 0.03, radius);
-      mesh.rotation.x = tilt + rngRange(rng, -0.08, 0.08);
-      const s = 0.56 + frac * 0.62;
-      mesh.scale.set(s, s * rngRange(rng, 0.92, 1.08), s);
+      const mesh = new THREE.Mesh(geom, mat);
+      mesh.position.set(0, 0.02 + (1 - frac) * 0.035, radius);
+      mesh.rotation.x = tilt + rngRange(rng, -0.07, 0.07);
+      const s = 0.54 + frac * 0.62;
+      mesh.scale.set(s, s * rngRange(rng, 0.93, 1.07), s);
       pivot.add(mesh);
       group.add(pivot);
     }
-    group.rotation.x = 0.58;
+    group.rotation.x = 0.52;
   } else if (assetId === 'ranunculus') {
-    addGreenCalyx(group, 1.0);
-    // Iconic dense concentric overlapping layers of thin papery petals
-    const total = 56;
+    addGreenCalyx(group, 1.02);
+    const coreMat = makeVelvetPetalMaterial({
+      style: 'velvet-round',
+      primary: palette.secondary,
+      secondary: palette.center,
+      throat: palette.center,
+      seed,
+      aoShade: 0.76,
+      sheen: 0.55,
+      bumpScale: 0.02,
+    });
+    const midMat = makeVelvetPetalMaterial({
+      style: 'velvet-round',
+      primary: palette.primary,
+      secondary: palette.secondary,
+      throat: palette.center,
+      seed: seed + 1,
+      aoShade: 0.92,
+      sheen: 0.52,
+      bumpScale: 0.02,
+    });
+    const outerMat = makeVelvetPetalMaterial({
+      style: 'velvet-round',
+      primary: palette.primary,
+      secondary: palette.secondary,
+      throat: palette.center,
+      seed: seed + 2,
+      aoShade: 1.03,
+      sheen: 0.5,
+      bumpScale: 0.022,
+    });
+
+    const total = 62;
     const golden = 2.3999632;
-    const geom = createCuppedPetalGeometry(0.22, 0.22, 0.065, 0.015, 0.02, 0.012);
+    const geom = createBotanicalPetalGeometry(0.24, 0.23, 0.072, 0.012, 0.018, 0.014);
 
     for (let i = 0; i < total; i++) {
       const frac = i / (total - 1);
-      const a = i * golden + rngRange(rng, -0.05, 0.05);
-      const radius = 0.008 + Math.pow(frac, 0.92) * 0.125;
-      const tilt = 0.12 + Math.pow(frac, 0.88) * 1.2;
+      const a = i * golden + rngRange(rng, -0.04, 0.04);
+      const radius = 0.006 + Math.pow(frac, 0.92) * 0.128;
+      const tilt = 0.10 + Math.pow(frac, 0.88) * 1.22;
+      const mat = frac < 0.26 ? coreMat : frac < 0.62 ? midMat : outerMat;
+
       const pivot = new THREE.Group();
       pivot.rotation.y = a;
-
-      const mesh = new THREE.Mesh(geom, frac < 0.28 ? innerMat : outerMat);
-      mesh.position.set(0, 0.03 + (1 - frac) * 0.05, radius);
+      const mesh = new THREE.Mesh(geom, mat);
+      mesh.position.set(0, 0.032 + (1 - frac) * 0.052, radius);
       mesh.rotation.x = tilt;
-      const s = 0.44 + frac * 0.72;
+      const s = 0.40 + frac * 0.74;
       mesh.scale.set(s, s, s);
       pivot.add(mesh);
       group.add(pivot);
     }
-    group.rotation.x = 0.58;
+    group.rotation.x = 0.52;
   } else if (assetId === 'hydrangea') {
-    // Lush spherical cluster of 38 delicate 4-petal florets
-    const floretPetalGeom = createCuppedPetalGeometry(0.068, 0.088, 0.015, 0.012, 0.18);
+    // Tightly nested dome of 46 richly veined 4-bract hydrangea florets!
+    const bractGeom = createBotanicalPetalGeometry(0.088, 0.095, 0.016, 0.01, 0.008);
     const centerDotMat = new THREE.MeshStandardMaterial({
       color: palette.center,
-      roughness: 0.6,
+      roughness: 0.58,
     });
-    const floretCount = 40;
+    const subStemMat = new THREE.MeshStandardMaterial({ color: '#6b8a64', roughness: 0.75 });
+
+    // Subtle dense green inner sub-umbel core so florets never look hollow
+    const innerCore = new THREE.Mesh(new THREE.SphereGeometry(0.14, 12, 10), subStemMat);
+    innerCore.position.y = 0.12;
+    group.add(innerCore);
+
+    const floretCount = 46;
     const goldenAngle = 2.3999632;
-    const baseColor = new THREE.Color(palette.primary);
-    const secColor = new THREE.Color(palette.secondary);
+
+    // 3 painterly veined bract shades per hydrangea
+    const matA = makeVelvetPetalMaterial({
+      style: 'veined-bract',
+      primary: palette.primary,
+      secondary: palette.secondary,
+      throat: palette.center,
+      seed,
+      aoShade: 1.0,
+      roughness: 0.58,
+      sheen: 0.42,
+      bumpScale: 0.025,
+    });
+    const matB = makeVelvetPetalMaterial({
+      style: 'veined-bract',
+      primary: palette.secondary,
+      secondary: palette.primary,
+      throat: palette.center,
+      seed: seed + 2,
+      aoShade: 0.94,
+      roughness: 0.6,
+      sheen: 0.42,
+      bumpScale: 0.025,
+    });
+    const matC = makeVelvetPetalMaterial({
+      style: 'veined-bract',
+      primary: palette.center,
+      secondary: palette.primary,
+      throat: palette.secondary,
+      seed: seed + 4,
+      aoShade: 1.02,
+      roughness: 0.55,
+      sheen: 0.45,
+      bumpScale: 0.025,
+    });
+    const mats = [matA, matB, matC];
 
     for (let i = 0; i < floretCount; i++) {
-      // Fibonacci hemisphere dome distribution
       const frac = (i + 0.5) / floretCount;
-      const phi = Math.acos(1 - frac * 1.15); // slightly more than hemisphere
-      const theta = i * goldenAngle + rngRange(rng, -0.1, 0.1);
-      const r = 0.26 + rngRange(rng, -0.035, 0.035);
+      const phi = Math.acos(1 - frac * 1.12);
+      const theta = i * goldenAngle + rngRange(rng, -0.09, 0.09);
+      const r = 0.24 + rngRange(rng, -0.028, 0.028);
 
       const pos = new THREE.Vector3(
         Math.sin(phi) * Math.cos(theta) * r,
-        Math.cos(phi) * r * 0.88 + 0.14,
+        Math.cos(phi) * r * 0.84 + 0.14,
         Math.sin(phi) * Math.sin(theta) * r
       );
 
@@ -292,34 +507,48 @@ export function createFlowerHead(
       floret.lookAt(pos.clone().multiplyScalar(2));
       floret.rotateX(Math.PI / 2);
 
-      // Subtle per-floret color variation for painterly depth
-      const mix = rngRange(rng, 0.0, 0.85);
-      const col = baseColor.clone().lerp(secColor, mix);
-      const fMat = new THREE.MeshStandardMaterial({
-        color: col,
-        roughness: 0.65,
-        side: THREE.DoubleSide,
-      });
-
-      const scale = rngRange(rng, 0.85, 1.15);
+      const fMat = mats[i % 3];
+      const scale = rngRange(rng, 0.88, 1.16);
       for (let p = 0; p < 4; p++) {
-        const pMesh = new THREE.Mesh(floretPetalGeom, fMat);
+        const pMesh = new THREE.Mesh(bractGeom, fMat);
         pMesh.rotation.y = (p * Math.PI) / 2 + 0.35;
-        pMesh.rotation.x = 1.25;
+        pMesh.rotation.x = 1.28;
         pMesh.scale.setScalar(scale);
         floret.add(pMesh);
       }
 
-      const dot = new THREE.Mesh(new THREE.SphereGeometry(0.014, 6, 6), centerDotMat);
+      const dot = new THREE.Mesh(new THREE.SphereGeometry(0.015, 7, 7), centerDotMat);
       dot.position.y = 0.012;
       floret.add(dot);
 
       group.add(floret);
     }
   } else if (assetId === 'lily') {
-    // 6 dramatic flared & recurved star trumpet petals + slender curved stamens
-    const outerPetalGeom = createCuppedPetalGeometry(0.18, 0.48, 0.045, 0.16, 0.42);
-    const innerPetalGeom = createCuppedPetalGeometry(0.20, 0.46, 0.052, 0.14, 0.36);
+    const innerMat = makeVelvetPetalMaterial({
+      style: 'speckled-lily',
+      primary: palette.primary,
+      secondary: palette.secondary,
+      throat: palette.center,
+      seed,
+      aoShade: 0.98,
+      roughness: 0.42,
+      sheen: 0.5,
+      bumpScale: 0.024,
+    });
+    const outerMat = makeVelvetPetalMaterial({
+      style: 'speckled-lily',
+      primary: palette.primary,
+      secondary: palette.secondary,
+      throat: palette.center,
+      seed: seed + 1,
+      aoShade: 1.02,
+      roughness: 0.44,
+      sheen: 0.48,
+      bumpScale: 0.024,
+    });
+
+    const outerPetalGeom = createBotanicalPetalGeometry(0.22, 0.50, 0.048, 0.17, 0.045, 0.012);
+    const innerPetalGeom = createBotanicalPetalGeometry(0.25, 0.48, 0.055, 0.14, 0.04, 0.014);
 
     for (let ring = 0; ring < 2; ring++) {
       for (let i = 0; i < 3; i++) {
@@ -328,52 +557,80 @@ export function createFlowerHead(
         pivot.rotation.y = a;
         const p = new THREE.Mesh(ring === 0 ? innerPetalGeom : outerPetalGeom, ring === 0 ? innerMat : outerMat);
         p.position.set(0, 0.02, 0.022);
-        p.rotation.x = ring === 0 ? 0.68 : 0.88;
+        p.rotation.x = ring === 0 ? 0.66 : 0.88;
         pivot.add(p);
         group.add(pivot);
       }
     }
 
-    // 6 graceful stamens + golden-amber pollen anthers
-    const filMat = new THREE.MeshStandardMaterial({ color: '#d7e3c5', roughness: 0.6 });
-    const antherMat = new THREE.MeshStandardMaterial({ color: palette.center, roughness: 0.72 });
+    const filMat = new THREE.MeshStandardMaterial({ color: '#d9e6c3', roughness: 0.58 });
+    const antherMat = new THREE.MeshPhysicalMaterial({
+      color: palette.center,
+      roughness: 0.88,
+      sheen: 0.3,
+    });
     for (let i = 0; i < 6; i++) {
       const a = (i / 6) * Math.PI * 2 + 0.25;
       const stCurve = new THREE.CatmullRomCurve3([
         new THREE.Vector3(0, 0.02, 0),
-        new THREE.Vector3(Math.cos(a) * 0.045, 0.18, Math.sin(a) * 0.045),
-        new THREE.Vector3(Math.cos(a) * 0.11, 0.31, Math.sin(a) * 0.11),
+        new THREE.Vector3(Math.cos(a) * 0.048, 0.19, Math.sin(a) * 0.048),
+        new THREE.Vector3(Math.cos(a) * 0.115, 0.32, Math.sin(a) * 0.115),
       ]);
       const fil = new THREE.Mesh(new THREE.TubeGeometry(stCurve, 10, 0.006, 5, false), filMat);
       group.add(fil);
 
-      const anther = new THREE.Mesh(new THREE.CapsuleGeometry(0.014, 0.036, 4, 8), antherMat);
-      anther.position.set(Math.cos(a) * 0.115, 0.315, Math.sin(a) * 0.115);
-      anther.rotation.z = 0.6;
+      const anther = new THREE.Mesh(new THREE.CapsuleGeometry(0.015, 0.04, 5, 8), antherMat);
+      anther.position.set(Math.cos(a) * 0.12, 0.325, Math.sin(a) * 0.12);
+      anther.rotation.z = 0.65;
       anther.rotation.y = a;
       group.add(anther);
     }
     group.rotation.x = 0.56;
   } else if (assetId === 'sunflower') {
     addGreenCalyx(group, 1.35);
-    const discTex = createSunflowerDiscTexture(palette.center, seed);
-    const discMat = new THREE.MeshStandardMaterial({
-      map: discTex,
-      roughness: 0.85,
+    const discTex = createPollenDiscTextureSet(palette.center, '#b97e26', seed);
+    const discMat = new THREE.MeshPhysicalMaterial({
+      map: discTex.map,
+      bumpMap: discTex.bumpMap,
+      bumpScale: 0.04,
+      roughness: 0.88,
+      sheen: 0.22,
+      sheenColor: new THREE.Color('#c79238'),
     });
-    const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.195, 0.16, 0.06, 28), discMat);
+    const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.20, 0.165, 0.058, 32), discMat);
     disc.position.y = 0.028;
     group.add(disc);
 
-    // Double staggered golden ray petals
-    const petalGeom = createCuppedPetalGeometry(0.095, 0.29, 0.014, 0.04, 0.58);
+    const outerRayMat = makeVelvetPetalMaterial({
+      style: 'narrow-ray',
+      primary: palette.primary,
+      secondary: palette.secondary,
+      throat: palette.center,
+      seed,
+      roughness: 0.52,
+      sheen: 0.45,
+      bumpScale: 0.022,
+    });
+    const innerRayMat = makeVelvetPetalMaterial({
+      style: 'narrow-ray',
+      primary: palette.primary,
+      secondary: palette.secondary,
+      throat: palette.center,
+      seed: seed + 1,
+      aoShade: 0.92,
+      roughness: 0.54,
+      sheen: 0.42,
+      bumpScale: 0.022,
+    });
+
+    const petalGeom = createBotanicalPetalGeometry(0.11, 0.30, 0.016, 0.045, 0.01);
     for (let ring = 0; ring < 2; ring++) {
-      const count = 20;
+      const count = 22;
       for (let i = 0; i < count; i++) {
         const a = (i / count) * Math.PI * 2 + ring * (Math.PI / count) + rngRange(rng, -0.04, 0.04);
         const pivot = new THREE.Group();
         pivot.rotation.y = a;
-        const p = new THREE.Mesh(petalGeom, ring === 0 ? outerMat : innerMat);
+        const p = new THREE.Mesh(petalGeom, ring === 0 ? outerRayMat : innerRayMat);
         p.position.set(0, 0.026 - ring * 0.01, 0.17);
         p.rotation.x = 1.34 + ring * 0.14 + rngRange(rng, -0.06, 0.06);
         const s = ring === 0 ? rngRange(rng, 0.94, 1.08) : rngRange(rng, 0.88, 1.0);
@@ -382,36 +639,36 @@ export function createFlowerHead(
         group.add(pivot);
       }
     }
-    group.rotation.x = 0.64;
+    group.rotation.x = 0.62;
   } else if (assetId === 'babys-breath') {
-    // Airy cloud of multi-forked fine twiglets tipped with tiny star-like blossoms
-    const twigMat = new THREE.MeshStandardMaterial({ color: '#789472', roughness: 0.75 });
-    const bloomMat = new THREE.MeshStandardMaterial({
+    const twigMat = new THREE.MeshStandardMaterial({ color: '#789472', roughness: 0.72 });
+    const bloomMat = new THREE.MeshPhysicalMaterial({
       color: palette.primary,
-      roughness: 0.55,
+      roughness: 0.45,
+      sheen: 0.55,
+      sheenColor: new THREE.Color('#ffffff'),
       side: THREE.DoubleSide,
     });
     const dotMat = new THREE.MeshStandardMaterial({ color: palette.center, roughness: 0.7 });
-    const miniPetalGeom = createCuppedPetalGeometry(0.026, 0.036, 0.006, 0.005, 0.15);
+    const miniPetalGeom = createBotanicalPetalGeometry(0.032, 0.042, 0.006, 0.005);
 
-    const branchCount = 9;
+    const branchCount = 10;
     const golden = 2.3999632;
     for (let b = 0; b < branchCount; b++) {
       const a = b * golden + rngRange(rng, -0.2, 0.2);
-      const spread = rngRange(rng, 0.12, 0.34);
-      const h = rngRange(rng, 0.18, 0.42);
+      const spread = rngRange(rng, 0.12, 0.35);
+      const h = rngRange(rng, 0.18, 0.44);
       const tip = new THREE.Vector3(Math.cos(a) * spread, h, Math.sin(a) * spread);
       const mid = tip.clone().multiplyScalar(0.5);
       mid.y += 0.04;
 
       const twigCurve = new THREE.CatmullRomCurve3([new THREE.Vector3(0, -0.08, 0), mid, tip]);
-      const twig = new THREE.Mesh(new THREE.TubeGeometry(twigCurve, 8, 0.006, 5, false), twigMat);
+      const twig = new THREE.Mesh(new THREE.TubeGeometry(twigCurve, 8, 0.0055, 5, false), twigMat);
       group.add(twig);
 
-      // 4 micro-florets clustered near each twiglet tip
       for (let f = 0; f < 4; f++) {
         const subA = f * 1.65 + a;
-        const subR = f === 0 ? 0 : rngRange(rng, 0.04, 0.10);
+        const subR = f === 0 ? 0 : rngRange(rng, 0.04, 0.105);
         const fPos = tip.clone().add(
           new THREE.Vector3(
             Math.cos(subA) * subR,
@@ -421,7 +678,7 @@ export function createFlowerHead(
         );
         if (f > 0) {
           const subTwig = new THREE.Mesh(
-            new THREE.TubeGeometry(new THREE.LineCurve3(mid.clone().lerp(tip, 0.55), fPos), 2, 0.004, 4, false),
+            new THREE.TubeGeometry(new THREE.LineCurve3(mid.clone().lerp(tip, 0.55), fPos), 2, 0.0038, 4, false),
             twigMat
           );
           group.add(subTwig);
@@ -436,65 +693,93 @@ export function createFlowerHead(
           pet.rotation.x = 1.15;
           floret.add(pet);
         }
-        const core = new THREE.Mesh(new THREE.SphereGeometry(0.009, 6, 6), dotMat);
+        const core = new THREE.Mesh(new THREE.SphereGeometry(0.01, 6, 6), dotMat);
         core.position.y = 0.006;
         floret.add(core);
         group.add(floret);
       }
     }
   } else if (assetId === 'lavender') {
-    // Slender tapering floral spike of whorled purple lavender buds
-    const spikeMat = new THREE.MeshStandardMaterial({ color: '#708774', roughness: 0.78 });
-    const spike = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.013, 0.58, 7), spikeMat);
-    spike.position.y = 0.24;
+    const spikeMat = new THREE.MeshStandardMaterial({ color: '#6c8471', roughness: 0.78 });
+    const spike = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.013, 0.6, 7), spikeMat);
+    spike.position.y = 0.25;
     group.add(spike);
 
-    const budGeom = new THREE.SphereGeometry(0.028, 8, 7);
-    budGeom.scale(0.75, 1.35, 0.75);
+    const calyxMat = new THREE.MeshStandardMaterial({ color: '#6b7e6f', roughness: 0.85 });
+    const budGeom = new THREE.SphereGeometry(0.028, 9, 8);
+    budGeom.scale(0.75, 1.42, 0.75);
+    const calyxGeom = new THREE.ConeGeometry(0.018, 0.036, 6);
+
     const primCol = new THREE.Color(palette.primary);
     const secCol = new THREE.Color(palette.secondary);
+    const tipCol = new THREE.Color(palette.center);
 
-    const tiers = 11;
+    const tiers = 12;
     for (let t = 0; t < tiers; t++) {
       const frac = t / (tiers - 1);
-      const y = 0.04 + frac * 0.48;
-      const budsInTier = frac > 0.8 ? 3 : 6;
-      const ringR = 0.024 * (1 - frac * 0.45);
-      const scale = (1.08 - frac * 0.42);
-      const col = secCol.clone().lerp(primCol, frac * 0.75 + rngRange(rng, 0, 0.2));
-      const budMat = new THREE.MeshStandardMaterial({ color: col, roughness: 0.68 });
+      const y = 0.04 + frac * 0.5;
+      const budsInTier = frac > 0.82 ? 3 : 6;
+      const ringR = 0.026 * (1 - frac * 0.46);
+      const scale = 1.08 - frac * 0.42;
+
+      const col = secCol.clone().lerp(primCol, frac * 0.65).lerp(tipCol, frac > 0.7 ? 0.22 : 0);
+      const budMat = new THREE.MeshPhysicalMaterial({
+        color: col,
+        roughness: 0.74,
+        sheen: 0.55,
+        sheenColor: tipCol,
+      });
 
       for (let b = 0; b < budsInTier; b++) {
         const a = (b / budsInTier) * Math.PI * 2 + t * 0.55;
+        const cluster = new THREE.Group();
+        cluster.position.set(Math.cos(a) * ringR, y, Math.sin(a) * ringR);
+        cluster.rotation.y = a;
+        cluster.rotation.z = 0.36;
+        cluster.scale.setScalar(scale * rngRange(rng, 0.88, 1.12));
+
+        const cal = new THREE.Mesh(calyxGeom, calyxMat);
+        cal.position.y = -0.015;
+        cluster.add(cal);
+
         const bud = new THREE.Mesh(budGeom, budMat);
-        bud.position.set(Math.cos(a) * ringR, y, Math.sin(a) * ringR);
-        bud.rotation.y = a;
-        bud.rotation.z = 0.35;
-        bud.scale.setScalar(scale * rngRange(rng, 0.88, 1.12));
-        group.add(bud);
+        bud.position.y = 0.012;
+        cluster.add(bud);
+
+        group.add(cluster);
       }
     }
   } else if (assetId === 'calla-lily') {
-    // Sculpted single spiral-wrapped calla lily spathe embracing a sunny golden spadix
-    const segU = 22;
-    const segV = 16;
+    const spatheMat = makeVelvetPetalMaterial({
+      style: 'cupped-waxy',
+      primary: palette.primary,
+      secondary: palette.secondary,
+      throat: palette.secondary,
+      seed,
+      roughness: 0.34,
+      sheen: 0.48,
+      bumpScale: 0.015,
+      useAlpha: false,
+    });
+
+    const segU = 28;
+    const segV = 18;
     const positions: number[] = [];
     const uvs: number[] = [];
     const indices: number[] = [];
 
     for (let iv = 0; iv <= segV; iv++) {
-      const v = iv / segV; // 0 = base, 1 = flaring pointed tip
-      const baseR = 0.028 + Math.pow(v, 1.25) * 0.165;
+      const v = iv / segV;
+      const baseR = 0.028 + Math.pow(v, 1.22) * 0.17;
       for (let iu = 0; iu <= segU; iu++) {
-        const u = iu / segU; // wraps slightly > 1 full spiral
+        const u = iu / segU;
         const angle = (u - 0.5) * Math.PI * 2.15;
-        // Asymmetry: back edge rises higher into graceful pointed calla tip
-        const tipLift = Math.pow(Math.max(0, Math.cos(angle * 0.5)), 1.6) * 0.19 * v;
-        const flare = Math.pow(v, 2.2) * 0.065 * Math.cos(angle * 0.5);
+        const tipLift = Math.pow(Math.max(0, Math.cos(angle * 0.5)), 1.6) * 0.20 * v;
+        const flare = Math.pow(v, 2.2) * 0.072 * Math.cos(angle * 0.5);
         const r = baseR + flare + u * 0.018 * (1 - v * 0.5);
         const x = Math.sin(angle) * r;
         const z = Math.cos(angle) * r;
-        const y = v * 0.42 + tipLift;
+        const y = v * 0.43 + tipLift;
         positions.push(x, y, z);
         uvs.push(u, v);
       }
@@ -514,13 +799,19 @@ export function createFlowerHead(
     spatheGeom.setIndex(indices);
     spatheGeom.computeVertexNormals();
 
-    const spathe = new THREE.Mesh(spatheGeom, outerMat);
+    const spathe = new THREE.Mesh(spatheGeom, spatheMat);
     group.add(spathe);
 
-    // Sunny golden central spadix column
+    const spadixTex = createPollenDiscTextureSet(palette.center, '#f7df79', seed);
     const spadix = new THREE.Mesh(
-      new THREE.CapsuleGeometry(0.022, 0.24, 6, 12),
-      new THREE.MeshStandardMaterial({ color: palette.center, roughness: 0.72 })
+      new THREE.CapsuleGeometry(0.023, 0.24, 6, 14),
+      new THREE.MeshPhysicalMaterial({
+        map: spadixTex.map,
+        bumpMap: spadixTex.bumpMap,
+        bumpScale: 0.02,
+        roughness: 0.76,
+        sheen: 0.3,
+      })
     );
     spadix.position.set(0, 0.21, 0.01);
     spadix.rotation.x = 0.08;
@@ -529,27 +820,41 @@ export function createFlowerHead(
     group.rotation.x = 0.48;
   } else if (assetId === 'cosmos') {
     addGreenCalyx(group, 0.85);
+    const discTex = createPollenDiscTextureSet(palette.center, '#f5d467', seed);
     const center = new THREE.Mesh(
-      new THREE.SphereGeometry(0.082, 16, 12),
-      new THREE.MeshStandardMaterial({ color: palette.center, roughness: 0.78 })
+      createPlanarUvDomeGeometry(0.092, 0.58),
+      new THREE.MeshPhysicalMaterial({
+        map: discTex.map,
+        bumpMap: discTex.bumpMap,
+        bumpScale: 0.028,
+        roughness: 0.82,
+      })
     );
-    center.scale.set(1, 0.52, 1);
-    center.position.y = 0.028;
+    center.position.y = 0.032;
     group.add(center);
 
-    // 8 delicate broad ruffled silky petals
-    const petalGeom = createCuppedPetalGeometry(0.19, 0.30, 0.016, 0.04, 0.02, 0.022);
+    const petalMat = makeVelvetPetalMaterial({
+      style: 'ruffled-silk',
+      primary: palette.primary,
+      secondary: palette.secondary,
+      throat: palette.center,
+      seed,
+      roughness: 0.48,
+      sheen: 0.56,
+      bumpScale: 0.024,
+    });
+    const petalGeom = createBotanicalPetalGeometry(0.22, 0.31, 0.018, 0.045, 0.012, 0.024);
     for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * Math.PI * 2 + rngRange(rng, -0.05, 0.05);
+      const a = (i / 8) * Math.PI * 2 + rngRange(rng, -0.04, 0.04);
       const pivot = new THREE.Group();
       pivot.rotation.y = a;
-      const p = new THREE.Mesh(petalGeom, outerMat);
+      const p = new THREE.Mesh(petalGeom, petalMat);
       p.position.set(0, 0.02 + (i % 2) * 0.008, 0.062);
-      p.rotation.x = 1.38 + rngRange(rng, -0.08, 0.08);
+      p.rotation.x = 1.38 + rngRange(rng, -0.07, 0.07);
       pivot.add(p);
       group.add(pivot);
     }
-    group.rotation.x = 0.65;
+    group.rotation.x = 0.62;
   }
 
   // Enable soft shadows on flower head meshes
@@ -560,7 +865,6 @@ export function createFlowerHead(
     }
   });
 
-  // Generous invisible hit sphere for easy clicking & dragging of the bloom head
   const hitbox = new THREE.Mesh(
     new THREE.SphereGeometry(asset.headRadius, 12, 10),
     new THREE.MeshBasicMaterial({ visible: false })
