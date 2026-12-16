@@ -133,4 +133,25 @@ export class AudioSynth {
     osc.start(now);
     osc.stop(now + 0.16);
   }
+
+  /** Soft camera shutter + warm sparkle when exporting or saving a bouquet */
+  public playShutter(): void {
+    const ctx = this.ensureReady();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    [659.25, 880].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now + i * 0.055);
+      gain.gain.setValueAtTime(0.0001, now + i * 0.055);
+      gain.gain.linearRampToValueAtTime(0.038, now + i * 0.055 + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + i * 0.055 + 0.22);
+
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(now + i * 0.055);
+      osc.stop(now + i * 0.055 + 0.24);
+    });
+  }
 }

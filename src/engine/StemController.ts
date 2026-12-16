@@ -47,6 +47,17 @@ export class StemController {
   private movedBeyondClick = false;
   private draggingStemId: string | null = null;
   private downHitStemId: string | null = null;
+  private pickingEnabled = true;
+
+  public setPickingEnabled(enabled: boolean): void {
+    this.pickingEnabled = enabled;
+    if (!enabled && this.draggingStemId) {
+      this.draggingStemId = null;
+      this.activePointerId = null;
+      this.cb.setOrbitEnabled(true);
+      this.dom.style.cursor = 'default';
+    }
+  }
 
   constructor(
     dom: HTMLElement,
@@ -128,6 +139,7 @@ export class StemController {
 
   private handlePointerDown = (e: PointerEvent): void => {
     this.cb.onFirstUserGesture();
+    if (!this.pickingEnabled) return;
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     if (this.activePointerId !== null) return;
 
@@ -162,6 +174,7 @@ export class StemController {
   };
 
   private handlePointerMove = (e: PointerEvent): void => {
+    if (!this.pickingEnabled) return;
     // Hover cursor feedback on desktop when idle
     if (this.activePointerId === null) {
       if (e.pointerType === 'mouse' && e.target === this.dom) {

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Trash2 } from 'lucide-react';
+import { Bookmark, Download, FolderHeart, Share2, Sparkles, Trash2 } from 'lucide-react';
 import {
   FLOWER_CATALOG,
   GREEN_CATALOG,
@@ -21,10 +21,14 @@ interface ControlPanelProps {
   onSelectVase: (vaseId: VaseId) => void;
   onSelectMood: (moodId: MoodId) => void;
   onClearAll: () => void;
+  onOpenTemplates: () => void;
+  onOpenGallery: () => void;
+  onSaveToGallery: () => void;
+  onOpenShare: () => void;
   onDesktopDragStart: (assetId: AssetId, e: React.DragEvent) => void;
 }
 
-type MobileTab = 'flowers' | 'vase' | 'greens' | 'mood';
+type MobileTab = 'flowers' | 'vase' | 'greens' | 'mood' | 'share';
 
 export const ControlPanel: React.FC<ControlPanelProps> = ({
   locale,
@@ -36,6 +40,10 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
   onSelectVase,
   onSelectMood,
   onClearAll,
+  onOpenTemplates,
+  onOpenGallery,
+  onSaveToGallery,
+  onOpenShare,
   onDesktopDragStart,
 }) => {
   const t = I18N[locale];
@@ -133,6 +141,7 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
                 ['vase', t.vase],
                 ['greens', t.greens],
                 ['mood', t.mood],
+                ['share', t.tabShare],
               ] as Array<[MobileTab, string]>
             ).map(([key, label]) => (
               <button
@@ -151,11 +160,41 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
         </div>
 
         <div className="mobile-drawer-body">
-          {atLimit && <div className="limit-banner">{t.limitReached}</div>}
+          {atLimit && mobileTab !== 'share' && <div className="limit-banner">{t.limitReached}</div>}
           {mobileTab === 'flowers' && renderFlowers()}
           {mobileTab === 'vase' && renderVases()}
           {mobileTab === 'greens' && renderGreens()}
           {mobileTab === 'mood' && renderMoods()}
+          {mobileTab === 'share' && (
+            <div className="mobile-share-actions">
+              <button type="button" className="primary-btn full" onClick={onOpenShare}>
+                <Share2 size={16} />
+                <span>{t.shareBouquet}</span>
+              </button>
+              <div className="panel-secondary-row">
+                <button type="button" className="secondary-btn" onClick={onSaveToGallery}>
+                  <Bookmark size={15} />
+                  <span>{t.saveToGallery}</span>
+                </button>
+                <button type="button" className="secondary-btn" onClick={onOpenGallery}>
+                  <FolderHeart size={15} />
+                  <span>{t.myBouquets}</span>
+                </button>
+              </div>
+              <div className="panel-secondary-row">
+                <button type="button" className="secondary-btn" onClick={onOpenTemplates}>
+                  <Sparkles size={15} />
+                  <span>{t.templates}</span>
+                </button>
+                {stemCount > 0 && (
+                  <button type="button" className="secondary-btn" onClick={onClearAll}>
+                    <Trash2 size={15} />
+                    <span>{t.clearVase}</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
         </div>
       </aside>
     );
@@ -163,6 +202,17 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
 
   return (
     <aside className="studio-panel">
+      <div className="panel-top-links">
+        <button type="button" className="panel-pill-link" onClick={onOpenTemplates}>
+          <Sparkles size={14} />
+          <span>{t.templates}</span>
+        </button>
+        <button type="button" className="panel-pill-link" onClick={onOpenGallery}>
+          <FolderHeart size={14} />
+          <span>{t.myBouquets}</span>
+        </button>
+      </div>
+
       <div className="panel-header">
         <div>
           <h1 className="panel-title">{t.panelTitle}</h1>
@@ -207,6 +257,23 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
         <div className="section-label">{t.mood}</div>
         {renderMoods()}
       </section>
+
+      <footer className="panel-cta-footer">
+        <button type="button" className="primary-btn full cta-main" onClick={onOpenShare}>
+          <Share2 size={17} />
+          <span>{t.shareBouquet}</span>
+        </button>
+        <div className="panel-secondary-row">
+          <button type="button" className="secondary-btn" onClick={onSaveToGallery}>
+            <Bookmark size={15} />
+            <span>{t.saveToGallery}</span>
+          </button>
+          <button type="button" className="secondary-btn" onClick={onOpenShare}>
+            <Download size={15} />
+            <span>{t.exportImage}</span>
+          </button>
+        </div>
+      </footer>
     </aside>
   );
 };

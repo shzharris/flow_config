@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ASSET_MAP } from '../data/catalog';
+import { ASSET_MAP, MOOD_MAP } from '../data/catalog';
 import { CameraRig } from './CameraRig';
 import { StageManager } from './StageManager';
 import { StemController, type StemRenderEntry } from './StemController';
@@ -320,6 +320,148 @@ export class BouquetEngine {
   ): { anchorR: number; anchorTheta: number; azimuth: number } | null {
     if (!this.currentState) return null;
     return this.stemController.projectDropToVase(clientX, clientY, this.currentState.vaseId);
+  }
+
+  public setInteractive(enabled: boolean): void {
+    this.stemController.setPickingEnabled(enabled);
+  }
+
+  /**
+   * Safe high-resolution synchronous frame capture (PRD §5.2):
+   * Caps maximum edge to 2048px (never blindly multiplying mobile DPR) and reads back
+   * immediately after a synchronous render() to guarantee zero black frames or context loss.
+   */
+  public async captureExportImage(
+    mode: 'pure' | 'framed'
+  ): Promise<{ blob: Blob; dataUrl: string }> {
+    const prevW = Math.max(1, this.container.clientWidth);
+    const prevH = Math.max(1, this.container.clientHeight);
+    const prevPixelRatio = this.renderer.getPixelRatio();
+    const prevRingVisible = this.selectionRing.visible;
+
+    // Determine safe capped resolution (max edge 2048px)
+    const maxEdge = 2048;
+    const aspect = prevW / prevH;
+    let targetW: number;
+    let targetH: number;
+    if (aspect >= 1) {
+      targetW = Math.min(maxEdge, Math.max(1200, Math.round(prevW * 2)));
+      targetH = Math.round(targetW / aspect);
+    } else {
+      targetH = Math.min(maxEdge, Math.max(1200, Math.round(prevH * 2)));
+      targetW = Math.round(targetH * aspect);
+    }
+
+    this.selectionRing.visible = false;
+    this.renderer.setPixelRatio(1);
+    this.renderer.setSize(targetW, targetH, false);
+    this.cameraRig.resize(targetW, targetH);
+    this.renderer.render(this.scene, this.cameraRig.camera);
+
+    const outCanvas = document.createElement('canvas');
+    const ctx = outCanvas.getContext('2d')!;
+
+    if (mode === 'pure') {
+      outCanvas.width = targetW;
+      outCanvas.height = targetH;
+      ctx.drawImage(this.renderer.domElement, 0, 0, targetW, targetH);
+    } else {
+      // Art Frame Edition: soft museum watercolor paper mat + subtle Mood palette swatches (zero user text!)
+      const padSide = Math.round(Math.min(targetW, targetH) * 0.065);
+      const padTop = padSide;
+      const padBottom = Math.round(padSide * 2.15);
+      outCanvas.width = targetW + padSide * 2;
+      outCanvas.height = targetH + padTop + padBottom;
+
+      const mood = MOOD_MAP[this.currentState?.moodId ?? 'blush-pink'];
+
+      // Paper mat background
+      ctx.fillStyle = mood.isDark ? '#1a233d' : '#fffdf9';
+      ctx.fillRect(0, 0, outCanvas.width, outCanvas.height);
+
+      // Subtle inner hairline mat border
+      ctx.strokeStyle = mood.isDark ? 'rgba(255,255,255,0.16)' : 'rgba(185,140,160,0.28)';
+      ctx.lineWidth = Math.max(2, Math.round(padSide * 0.04));
+      ctx.strokeRect(padSide - 4, padTop - 4, targetW + 8, targetH + 8);
+
+      // Draw 3D bouquet artwork
+      ctx.drawImage(this.renderer.domElement, padSide, padTop, targetW, targetH);
+
+      // Decorative Mood color palette dots along bottom center
+      const swatches = [mood.swatch, ...mood.petalColors.slice(0, 3)];
+      const dotR = Math.max(8, Math.round(padSide * 0.17));
+      const gap = dotR * 3.1;
+      const totalSpan = (swatches.length - 1) * gap;
+      const startX = outCanvas.width * 0.5 - totalSpan * 0.5;
+      const centerY = padTop + targetH + padBottom * 0.52;
+
+      swatches.forEach((hex, idx) => {
+        ctx.beginPath();
+        ctx.arc(startX + idx * gap, centerY, dotR, 0, Math.PI * 2);
+        ctx.fillStyle = hex;
+        ctx.fill();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = mood.isDark ? 'rgba(255,255,255,0.25)' : 'rgba(140,100,118,0.22)';
+        ctx.stroke();
+      });
+    }
+
+    // Restore live viewport immediately
+    this.renderer.setPixelRatio(prevPixelRatio);
+    this.renderer.setSize(prevW, prevH, false);
+    this.cameraRig.resize(prevW, prevH);
+    this.selectionRing.visible = prevRingVisible;
+    this.renderer.render(this.scene, this.cameraRig.camera);
+
+    const dataUrl = outCanvas.toDataURL('image/png');
+    const blob = await new Promise<Blob>((resolve, reject) => {
+      outCanvas.toBlob(
+        (b) => (b ? resolve(b) : reject(new Error('Failed to encode PNG'))),
+        'image/png'
+      );
+    });
+
+    return { blob, dataUrl };
+  }
+
+  /**
+   * Generates a lightweight 240x240 WebP/JPEG thumbnail Blob for IndexedDB gallery storage.
+   */
+  public async captureThumbnailBlob(size = 240): Promise<Blob> {
+    const prevRingVisible = this.selectionRing.visible;
+    this.selectionRing.visible = false;
+    this.renderer.render(this.scene, this.cameraRig.camera);
+
+    const src = this.renderer.domElement;
+    const minSide = Math.min(src.width, src.height);
+    const sx = Math.round((src.width - minSide) * 0.5);
+    const sy = Math.round((src.height - minSide) * 0.5);
+
+    const thumbCanvas = document.createElement('canvas');
+    thumbCanvas.width = size;
+    thumbCanvas.height = size;
+    const ctx = thumbCanvas.getContext('2d')!;
+    ctx.drawImage(src, sx, sy, minSide, minSide, 0, 0, size, size);
+
+    this.selectionRing.visible = prevRingVisible;
+
+    return new Promise<Blob>((resolve, reject) => {
+      thumbCanvas.toBlob(
+        (blob) => {
+          if (blob) {
+            resolve(blob);
+          } else {
+            thumbCanvas.toBlob(
+              (fallback) => (fallback ? resolve(fallback) : reject(new Error('Thumbnail failed'))),
+              'image/jpeg',
+              0.75
+            );
+          }
+        },
+        'image/webp',
+        0.78
+      );
+    });
   }
 
   private handleResize(): void {

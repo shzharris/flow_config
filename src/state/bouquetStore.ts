@@ -443,6 +443,40 @@ export class BouquetStore {
     this.emit(true);
   }
 
+  /**
+   * Loads an entire bouquet snapshot (from template, gallery, or Showcase Remix)
+   * with full Undo stack protection and secondary geometric resolution.
+   */
+  public loadSnapshot(snapshot: BouquetSnapshot, recordUndo = true): void {
+    if (recordUndo) {
+      this.pushUndo();
+    }
+    const vaseId: VaseId = snapshot.vaseId in VASE_PROFILES ? snapshot.vaseId : 'pink-bulbous';
+    const vase = VASE_PROFILES[vaseId];
+    const stems: StemInstance[] = snapshot.stems.slice(0, MAX_STEMS).map((s) => {
+      const desired = { ...s.desired };
+      return {
+        id: nextStemId(),
+        assetId: s.assetId,
+        seed: s.seed & 255,
+        desired,
+        resolved: resolveStemPose(desired, s.assetId, vase),
+      };
+    });
+    this.state = {
+      vaseId,
+      moodId: snapshot.moodId,
+      bouquetSeed: snapshot.bouquetSeed & 255,
+      stems,
+      selectedStemId: null,
+    };
+    this.emit(true);
+  }
+
+  public getCurrentSnapshot(): BouquetSnapshot {
+    return this.getSnapshot();
+  }
+
   public undo(): void {
     const prev = this.undoStack.pop();
     if (!prev) return;

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Eye,
   Globe,
@@ -14,10 +14,21 @@ import { I18N } from '../data/i18n';
 import { AudioSynth } from '../engine/AudioSynth';
 import { BouquetEngine } from '../engine/BouquetEngine';
 import { BouquetStore } from '../state/bouquetStore';
+import { GalleryStorageError, saveBouquetToGallery } from '../state/galleryDb';
+import {
+  clearShareParamFromUrl,
+  decodeBouquetPayload,
+  extractSharePayloadFromLocation,
+} from '../state/shareCodec';
 import { ControlPanel } from './ControlPanel';
+import { GalleryModal } from './GalleryModal';
+import { ShareModal } from './ShareModal';
+import { ShowcaseOverlay } from './ShowcaseOverlay';
 import { StemInspector } from './StemInspector';
+import { TemplatesModal } from './TemplatesModal';
 import type {
   AssetId,
+  BouquetSnapshot,
   BouquetState,
   CameraPreset,
   Locale,
@@ -38,21 +49,85 @@ function detectInitialLocale(): Locale {
   return navigator.language.toLowerCase().startsWith('zh') ? 'zh' : 'en';
 }
 
+interface InitialRouteState {
+  showcaseSnapshot: BouquetSnapshot | null;
+  errorReason: 'corrupted' | 'unsupported_version' | null;
+}
+
+function resolveInitialShareRoute(): InitialRouteState {
+  const payload = extractSharePayloadFromLocation(window.location);
+  if (!payload) {
+    return { showcaseSnapshot: null, errorReason: null };
+  }
+  const decoded = decodeBouquetPayload(payload);
+  if (decoded.ok) {
+    return { showcaseSnapshot: decoded.snapshot, errorReason: null };
+  }
+  clearShareParamFromUrl();
+  return {
+    showcaseSnapshot: null,
+    errorReason: decoded.reason === 'unsupported_version' ? 'unsupported_version' : 'corrupted',
+  };
+}
+
 export const StudioLayout: React.FC = () => {
   const store = useMemo(() => new BouquetStore(), []);
   const audio = useMemo(() => new AudioSynth(), []);
+  const initialRoute = useMemo(() => resolveInitialShareRoute(), []);
 
-  const [state, setState] = useState<BouquetState>(() => store.getState());
+  const [editorState, setEditorState] = useState<BouquetState>(() => store.getState());
+  const [showcaseSnapshot, setShowcaseSnapshot] = useState<BouquetSnapshot | null>(
+    initialRoute.showcaseSnapshot
+  );
+  const [isLocalShowcasePreview, setIsLocalShowcasePreview] = useState(false);
+
   const [locale, setLocale] = useState<Locale>(detectInitialLocale);
   const [muted, setMuted] = useState<boolean>(() => audio.isMuted());
-  const [autoRotate, setAutoRotate] = useState(false);
+  const [autoRotate, setAutoRotate] = useState<boolean>(initialRoute.showcaseSnapshot !== null);
   const [isMobile, setIsMobile] = useState(() => window.innerWidth < 960);
+
+  const [activeModal, setActiveModal] = useState<'none' | 'share' | 'gallery' | 'templates'>('none');
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   const canvasHostRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<BouquetEngine | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
 
   const t = I18N[locale];
-  const currentMood = MOOD_MAP[state.moodId];
+  const isShowcaseMode = showcaseSnapshot !== null;
+
+  const displayedState: BouquetState = useMemo(() => {
+    if (showcaseSnapshot) {
+      return {
+        ...showcaseSnapshot,
+        selectedStemId: null,
+      };
+    }
+    return editorState;
+  }, [showcaseSnapshot, editorState]);
+
+  const currentMood = MOOD_MAP[displayedState.moodId];
+
+  const showToast = useCallback((msg: string) => {
+    setToastMsg(msg);
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setToastMsg(null);
+      toastTimerRef.current = null;
+    }, 2800);
+  }, []);
+
+  // Show friendly fallback toast if initial URL share payload was invalid/unsupported
+  useEffect(() => {
+    if (initialRoute.errorReason === 'unsupported_version') {
+      showToast(I18N[locale].unsupportedShareVersionToast);
+    } else if (initialRoute.errorReason === 'corrupted') {
+      showToast(I18N[locale].brokenShareLinkToast);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Responsive breakpoint listener
   useEffect(() => {
@@ -61,15 +136,14 @@ export const StudioLayout: React.FC = () => {
     return () => window.removeEventListener('resize', onResize);
   }, []);
 
-  // Subscribe to BouquetStore
+  // Subscribe to BouquetStore (editor state)
   useEffect(() => {
     return store.subscribe((next) => {
-      setState(next);
-      engineRef.current?.syncState(next);
+      setEditorState(next);
     });
   }, [store]);
 
-  // Mount Three.js BouquetEngine
+  // Mount Three.js BouquetEngine once
   useEffect(() => {
     const host = canvasHostRef.current;
     if (!host) return;
@@ -97,21 +171,38 @@ export const StudioLayout: React.FC = () => {
           audio.unlock();
         },
       },
-      store.getState().bouquetSeed
+      displayedState.bouquetSeed
     );
 
     engineRef.current = engine;
-    engine.syncState(store.getState());
+    engine.syncState(displayedState);
+    engine.setInteractive(!isShowcaseMode);
+    engine.setAutoRotate(autoRotate);
 
     return () => {
       engine.dispose();
       engineRef.current = null;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [store, audio]);
 
-  // Keyboard shortcuts (Undo, Redo, Delete, Escape)
+  // Sync displayed state & interactivity whenever editor state or Showcase Mode changes
+  useEffect(() => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    engine.syncState(displayedState);
+    engine.setInteractive(!isShowcaseMode);
+  }, [displayedState, isShowcaseMode]);
+
+  // Keyboard shortcuts (Editor mode only)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (isShowcaseMode || activeModal !== 'none') {
+        if (e.key === 'Escape' && activeModal !== 'none') {
+          setActiveModal('none');
+        }
+        return;
+      }
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
 
@@ -138,7 +229,7 @@ export const StudioLayout: React.FC = () => {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [store, audio]);
+  }, [store, audio, isShowcaseMode, activeModal]);
 
   const toggleLocale = () => {
     audio.unlock();
@@ -171,7 +262,7 @@ export const StudioLayout: React.FC = () => {
 
   const handleSelectVase = (vaseId: VaseId) => {
     audio.unlock();
-    if (vaseId !== state.vaseId) {
+    if (vaseId !== editorState.vaseId) {
       audio.playSwitchVase();
       store.setVase(vaseId);
     }
@@ -208,13 +299,14 @@ export const StudioLayout: React.FC = () => {
   };
 
   const handleCanvasDragOver = (e: React.DragEvent) => {
-    if (e.dataTransfer.types.includes('text/petalcraft-asset')) {
+    if (!isShowcaseMode && e.dataTransfer.types.includes('text/petalcraft-asset')) {
       e.preventDefault();
       e.dataTransfer.dropEffect = 'copy';
     }
   };
 
   const handleCanvasDrop = (e: React.DragEvent) => {
+    if (isShowcaseMode) return;
     const assetId = e.dataTransfer.getData('text/petalcraft-asset') as AssetId;
     if (!assetId) return;
     e.preventDefault();
@@ -226,12 +318,84 @@ export const StudioLayout: React.FC = () => {
     }
   };
 
-  const selectedStem = state.selectedStemId
-    ? state.stems.find((s) => s.id === state.selectedStemId) ?? null
-    : null;
+  const handleSaveToGallery = async () => {
+    audio.unlock();
+    const engine = engineRef.current;
+    if (!engine) return;
+    try {
+      const thumbBlob = await engine.captureThumbnailBlob(240);
+      await saveBouquetToGallery(store.getCurrentSnapshot(), thumbBlob, t.defaultBouquetTitle);
+      audio.playShutter();
+      showToast(t.savedToast);
+    } catch (err) {
+      if (err instanceof GalleryStorageError && err.code === 'limit_reached') {
+        showToast(t.galleryLimitError);
+      } else {
+        showToast(t.storageUnavailableError);
+      }
+    }
+  };
+
+  const handleCaptureExport = async (mode: 'pure' | 'framed') => {
+    audio.unlock();
+    const engine = engineRef.current;
+    if (!engine) throw new Error('Engine not ready');
+    const result = await engine.captureExportImage(mode);
+    audio.playShutter();
+    return result;
+  };
+
+  const handleEnterLocalShowcasePreview = () => {
+    setActiveModal('none');
+    store.selectStem(null);
+    setShowcaseSnapshot(store.getCurrentSnapshot());
+    setIsLocalShowcasePreview(true);
+    setAutoRotate(true);
+    engineRef.current?.setAutoRotate(true);
+  };
+
+  const handleExitLocalShowcasePreview = () => {
+    setShowcaseSnapshot(null);
+    setIsLocalShowcasePreview(false);
+    setAutoRotate(false);
+    engineRef.current?.setAutoRotate(false);
+  };
+
+  const handleRemixFromShowcase = () => {
+    if (!showcaseSnapshot) return;
+    audio.unlock();
+    audio.playPlaceStem();
+    store.loadSnapshot(showcaseSnapshot, true);
+    clearShareParamFromUrl();
+    setShowcaseSnapshot(null);
+    setIsLocalShowcasePreview(false);
+    setAutoRotate(false);
+    engineRef.current?.setAutoRotate(false);
+    showToast(t.loadedToast);
+  };
+
+  const handleCreateNewFromShowcase = () => {
+    audio.unlock();
+    clearShareParamFromUrl();
+    setShowcaseSnapshot(null);
+    setIsLocalShowcasePreview(false);
+    setAutoRotate(false);
+    engineRef.current?.setAutoRotate(false);
+  };
+
+  const selectedStem =
+    !isShowcaseMode && editorState.selectedStemId
+      ? editorState.stems.find((s) => s.id === editorState.selectedStemId) ?? null
+      : null;
+
+  const activeSnapshotForShare: BouquetSnapshot = showcaseSnapshot ?? store.getCurrentSnapshot();
 
   return (
-    <div className={`studio-root ${currentMood.isDark ? 'theme-dark-stage' : ''}`}>
+    <div
+      className={`studio-root ${currentMood.isDark ? 'theme-dark-stage' : ''} ${
+        isShowcaseMode ? 'mode-showcase' : ''
+      }`}
+    >
       <main
         className="stage-pane"
         onDragOver={handleCanvasDragOver}
@@ -239,12 +403,12 @@ export const StudioLayout: React.FC = () => {
       >
         <div ref={canvasHostRef} className="stage-canvas-host" />
 
-        {/* Top-left Brand, Locale & Sound Controls */}
+        {/* Top Bar: Brand, Locale & Sound */}
         <header className="stage-topbar">
           <div className="brand-pill">
             <span className="brand-dot" />
             <span className="brand-name">{t.appName}</span>
-            <span className="brand-badge">{t.m1Badge}</span>
+            {isShowcaseMode && <span className="brand-badge">{t.showcaseBadge}</span>}
           </div>
 
           <div className="top-actions">
@@ -271,33 +435,46 @@ export const StudioLayout: React.FC = () => {
 
         {/* Soft Interaction Hint */}
         <div className="stage-hint">
-          {selectedStem ? t.dragHintSelected : t.dragHintIdle}
+          {isShowcaseMode
+            ? t.showcaseHint
+            : selectedStem
+              ? t.dragHintSelected
+              : t.dragHintIdle}
         </div>
 
-        {/* Bottom-left Camera & Undo/Redo Controls */}
-        <div className="stage-toolbar">
-          <div className="toolbar-group">
-            <button
-              type="button"
-              className="glass-btn icon-only"
-              disabled={!store.canUndo()}
-              onClick={() => store.undo()}
-              title={t.undo}
-              aria-label={t.undo}
-            >
-              <Undo2 size={15} />
-            </button>
-            <button
-              type="button"
-              className="glass-btn icon-only"
-              disabled={!store.canRedo()}
-              onClick={() => store.redo()}
-              title={t.redo}
-              aria-label={t.redo}
-            >
-              <Redo2 size={15} />
-            </button>
+        {/* Toast feedback banner */}
+        {toastMsg && (
+          <div className="toast-pill" role="status">
+            {toastMsg}
           </div>
+        )}
+
+        {/* Bottom-left Camera & Undo/Redo Controls */}
+        <div className={`stage-toolbar ${isShowcaseMode ? 'toolbar-showcase' : ''}`}>
+          {!isShowcaseMode && (
+            <div className="toolbar-group">
+              <button
+                type="button"
+                className="glass-btn icon-only"
+                disabled={!store.canUndo()}
+                onClick={() => store.undo()}
+                title={t.undo}
+                aria-label={t.undo}
+              >
+                <Undo2 size={15} />
+              </button>
+              <button
+                type="button"
+                className="glass-btn icon-only"
+                disabled={!store.canRedo()}
+                onClick={() => store.redo()}
+                title={t.redo}
+                aria-label={t.redo}
+              >
+                <Redo2 size={15} />
+              </button>
+            </div>
+          )}
 
           <div className="toolbar-group">
             <button type="button" className="glass-btn" onClick={() => handleCameraPreset('front')}>
@@ -333,13 +510,13 @@ export const StudioLayout: React.FC = () => {
           </div>
         </div>
 
-        {/* Floating Stem Inspector when a stem is selected */}
+        {/* Floating Stem Inspector in Editor Mode */}
         {selectedStem && (
           <StemInspector
             stem={selectedStem}
-            vaseId={state.vaseId}
+            vaseId={editorState.vaseId}
             locale={locale}
-            canDuplicate={state.stems.length < MAX_STEMS}
+            canDuplicate={editorState.stems.length < MAX_STEMS}
             onBeginSlider={() => store.beginContinuousEdit()}
             onEndSlider={() => store.commitContinuousEdit()}
             onChangePose={(patch: Partial<StemPose>, recordUndo: boolean) => {
@@ -355,20 +532,75 @@ export const StudioLayout: React.FC = () => {
             }}
           />
         )}
+
+        {/* Showcase Overlay Bar when viewing a shared bouquet */}
+        {isShowcaseMode && (
+          <ShowcaseOverlay
+            locale={locale}
+            isLocalPreview={isLocalShowcasePreview}
+            onRemix={handleRemixFromShowcase}
+            onCreateNew={handleCreateNewFromShowcase}
+            onExitPreview={handleExitLocalShowcasePreview}
+            onOpenExport={() => setActiveModal('share')}
+          />
+        )}
       </main>
 
-      <ControlPanel
-        locale={locale}
-        vaseId={state.vaseId}
-        moodId={state.moodId}
-        stemCount={state.stems.length}
-        isMobile={isMobile}
-        onAddStem={handleAddStem}
-        onSelectVase={handleSelectVase}
-        onSelectMood={handleSelectMood}
-        onClearAll={handleClearAll}
-        onDesktopDragStart={handleDesktopDragStart}
-      />
+      {!isShowcaseMode && (
+        <ControlPanel
+          locale={locale}
+          vaseId={editorState.vaseId}
+          moodId={editorState.moodId}
+          stemCount={editorState.stems.length}
+          isMobile={isMobile}
+          onAddStem={handleAddStem}
+          onSelectVase={handleSelectVase}
+          onSelectMood={handleSelectMood}
+          onClearAll={handleClearAll}
+          onOpenTemplates={() => setActiveModal('templates')}
+          onOpenGallery={() => setActiveModal('gallery')}
+          onSaveToGallery={handleSaveToGallery}
+          onOpenShare={() => setActiveModal('share')}
+          onDesktopDragStart={handleDesktopDragStart}
+        />
+      )}
+
+      {activeModal === 'share' && (
+        <ShareModal
+          locale={locale}
+          snapshot={activeSnapshotForShare}
+          isShowcaseMode={isShowcaseMode}
+          onClose={() => setActiveModal('none')}
+          onPreviewShowcase={!isShowcaseMode ? handleEnterLocalShowcasePreview : undefined}
+          onCaptureExport={handleCaptureExport}
+          onCopied={() => showToast(t.copiedToast)}
+        />
+      )}
+
+      {activeModal === 'gallery' && (
+        <GalleryModal
+          locale={locale}
+          onClose={() => setActiveModal('none')}
+          onLoadSnapshot={(snap) => {
+            audio.playSwitchVase();
+            store.loadSnapshot(snap, true);
+            showToast(t.loadedToast);
+          }}
+          onCopiedLink={() => showToast(t.copiedToast)}
+        />
+      )}
+
+      {activeModal === 'templates' && (
+        <TemplatesModal
+          locale={locale}
+          onClose={() => setActiveModal('none')}
+          onApplyTemplate={(snap) => {
+            audio.playSwitchVase();
+            store.loadSnapshot(snap, true);
+            showToast(t.templateAppliedToast);
+          }}
+        />
+      )}
     </div>
   );
 };
