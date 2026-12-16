@@ -23,6 +23,10 @@ interface ManagedStem extends StemRenderEntry {
   signature: string;
   phase: number;
   spawnAnim: number; // 0 -> 1 spring-in progress
+  bounceX: number;
+  bounceZ: number;
+  bounceVelX: number;
+  bounceVelZ: number;
   swayPivot: THREE.Group;
 }
 
@@ -104,8 +108,8 @@ export class BouquetEngine {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.setSize(width, height);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.toneMapping = THREE.AgXToneMapping;
+    this.renderer.toneMappingExposure = 1.04;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.domElement.style.display = 'block';
@@ -158,7 +162,10 @@ export class BouquetEngine {
       onSelectStem: (id) => this.callbacks.onSelectStem(id),
       onBeginDrag: (id) => this.callbacks.onBeginDrag(id),
       onDragPose: (id, d, r) => this.callbacks.onDragPose(id, d, r),
-      onEndDrag: (id) => this.callbacks.onEndDrag(id),
+      onEndDrag: (id) => {
+        this.nudgeStem(id, 1.0);
+        this.callbacks.onEndDrag(id);
+      },
       onFirstUserGesture: () => this.callbacks.onFirstUserGesture(),
     });
 
@@ -216,8 +223,17 @@ export class BouquetEngine {
 
       const built = this.buildStemObject(stem, vase, isBrandNew);
       built.signature = sig;
+      if (existing) {
+        built.bounceX = existing.bounceX;
+        built.bounceZ = existing.bounceZ;
+        built.bounceVelX = existing.bounceVelX;
+        built.bounceVelZ = existing.bounceVelZ;
+      }
       this.stemsGroup.add(built.rootGroup);
       this.managedStems.set(stem.id, built);
+      if (isBrandNew) {
+        this.nudgeStem(stem.id, 0.85);
+      }
     }
 
     // 4. Update selection halo immediately
@@ -295,7 +311,33 @@ export class BouquetEngine {
       signature: '',
       phase: (stem.seed / 255) * Math.PI * 2,
       spawnAnim: animateSpawn ? 0 : 1,
+      bounceX: 0,
+      bounceZ: 0,
+      bounceVelX: 0,
+      bounceVelZ: 0,
     };
+  }
+
+  /**
+   * Imparts a gentle damped elastic wobble to a released/placed stem and a subtle
+   * sympathetic ripple to neighboring stems for tactile botanical responsiveness.
+   */
+  public nudgeStem(stemId: string, strength = 1.0): void {
+    const target = this.managedStems.get(stemId);
+    if (!target) return;
+    const angle = target.phase * 1.7;
+    target.bounceVelX += Math.cos(angle) * 0.65 * strength;
+    target.bounceVelZ += Math.sin(angle) * 0.65 * strength;
+
+    for (const [id, other] of this.managedStems.entries()) {
+      if (id === stemId) continue;
+      const dist = other.headWorldPos.distanceTo(target.headWorldPos);
+      if (dist < 1.35) {
+        const falloff = (1 - dist / 1.35) * 0.24 * strength;
+        other.bounceVelX += Math.cos(other.phase) * falloff;
+        other.bounceVelZ += Math.sin(other.phase) * falloff;
+      }
+    }
   }
 
   private updateSelectionRing(): void {
@@ -506,8 +548,16 @@ export class BouquetEngine {
         managed.swayPivot.scale.setScalar(1);
       }
 
-      const swayX = Math.sin(elapsed * 1.15 + managed.phase) * 0.018;
-      const swayZ = Math.cos(elapsed * 0.92 + managed.phase * 1.3) * 0.015;
+      // Damped harmonic spring settlement on released/nudged stems
+      const stiffness = 62;
+      const damping = 7.5;
+      managed.bounceVelX += (-stiffness * managed.bounceX - damping * managed.bounceVelX) * dt;
+      managed.bounceVelZ += (-stiffness * managed.bounceZ - damping * managed.bounceVelZ) * dt;
+      managed.bounceX += managed.bounceVelX * dt;
+      managed.bounceZ += managed.bounceVelZ * dt;
+
+      const swayX = Math.sin(elapsed * 1.15 + managed.phase) * 0.018 + managed.bounceX;
+      const swayZ = Math.cos(elapsed * 0.92 + managed.phase * 1.3) * 0.015 + managed.bounceZ;
       managed.swayPivot.rotation.set(swayX, 0, swayZ);
     }
 

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { ASSET_MAP } from '../../data/catalog';
 import { createRng, rngRange } from './prng';
+import { applyBotanicalSSS } from './sss';
 import {
   createBotanicalLeafTextureSet,
   createStemTextureSet,
@@ -160,7 +161,7 @@ function makeBotanicalLeafMaterial(
   opts?: { roughness?: number; sheen?: number; bumpScale?: number }
 ): THREE.MeshPhysicalMaterial {
   const texSet = createBotanicalLeafTextureSet(style, primary, secondary, veinHex, seed);
-  return new THREE.MeshPhysicalMaterial({
+  const mat = new THREE.MeshPhysicalMaterial({
     map: texSet.map,
     bumpMap: texSet.bumpMap,
     bumpScale: opts?.bumpScale ?? 0.022,
@@ -172,6 +173,14 @@ function makeBotanicalLeafMaterial(
     sheenRoughness: 0.72,
     sheenColor: new THREE.Color(primary).lerp(new THREE.Color('#eef5ee'), 0.45),
     side: THREE.DoubleSide,
+  });
+
+  // Natural warm chlorophyll-yellow-green backlit translucency when sunlight filters through leaves!
+  const leafSssTint = new THREE.Color(primary).lerp(new THREE.Color('#d6eb98'), 0.55);
+  return applyBotanicalSSS(mat, {
+    tint: leafSssTint,
+    strength: style === 'fern-pinna' ? 0.38 : 0.28,
+    power: 2.5,
   });
 }
 

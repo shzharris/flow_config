@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import { MAX_STEMS, MOOD_MAP } from '../data/catalog';
 import { I18N } from '../data/i18n';
-import { AudioSynth } from '../engine/AudioSynth';
+import { AudioSynth, type VesselMaterialAudio } from '../engine/AudioSynth';
 import { BouquetEngine } from '../engine/BouquetEngine';
 import { BouquetStore } from '../state/bouquetStore';
 import { GalleryStorageError, saveBouquetToGallery } from '../state/galleryDb';
@@ -68,6 +68,16 @@ function resolveInitialShareRoute(): InitialRouteState {
     showcaseSnapshot: null,
     errorReason: decoded.reason === 'unsupported_version' ? 'unsupported_version' : 'corrupted',
   };
+}
+
+function getVesselAudioMaterial(vaseId: VaseId): VesselMaterialAudio {
+  if (vaseId === 'mason-jar' || vaseId === 'ribbed-glass') return 'glass';
+  if (vaseId === 'terracotta-pitcher') return 'clay';
+  return 'porcelain';
+}
+
+function vaseHasVisibleWater(vaseId: VaseId): boolean {
+  return vaseId === 'mason-jar' || vaseId === 'ribbed-glass' || vaseId === 'blue-bowl';
 }
 
 export const StudioLayout: React.FC = () => {
@@ -256,14 +266,14 @@ export const StudioLayout: React.FC = () => {
     audio.unlock();
     const added = store.addStem(assetId);
     if (added) {
-      audio.playPlaceStem();
+      audio.playPlaceStem(vaseHasVisibleWater(editorState.vaseId));
     }
   };
 
   const handleSelectVase = (vaseId: VaseId) => {
     audio.unlock();
     if (vaseId !== editorState.vaseId) {
-      audio.playSwitchVase();
+      audio.playSwitchVase(getVesselAudioMaterial(vaseId));
       store.setVase(vaseId);
     }
   };
@@ -518,13 +528,16 @@ export const StudioLayout: React.FC = () => {
             locale={locale}
             canDuplicate={editorState.stems.length < MAX_STEMS}
             onBeginSlider={() => store.beginContinuousEdit()}
-            onEndSlider={() => store.commitContinuousEdit()}
+            onEndSlider={() => {
+              store.commitContinuousEdit();
+              engineRef.current?.nudgeStem(selectedStem.id, 0.55);
+            }}
             onChangePose={(patch: Partial<StemPose>, recordUndo: boolean) => {
               store.updateStemPose(selectedStem.id, patch, recordUndo);
             }}
             onDuplicate={() => {
               const dup = store.duplicateStem(selectedStem.id);
-              if (dup) audio.playPlaceStem();
+              if (dup) audio.playPlaceStem(vaseHasVisibleWater(editorState.vaseId));
             }}
             onDelete={() => {
               audio.playSnip();

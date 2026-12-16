@@ -5,6 +5,8 @@
 
 const MUTE_KEY = 'petalcraft_muted_v1';
 
+export type VesselMaterialAudio = 'porcelain' | 'glass' | 'clay';
+
 export class AudioSynth {
   private ctx: AudioContext | null = null;
   private muted: boolean;
@@ -51,8 +53,8 @@ export class AudioSynth {
     return this.ctx;
   }
 
-  /** Soft botanical pop + airy shimmer when inserting a stem */
-  public playPlaceStem(): void {
+  /** Soft botanical pop + optional delicate water bloop when inserting into a water vessel */
+  public playPlaceStem(hasWater = false): void {
     const ctx = this.ensureReady();
     if (!ctx) return;
     const now = ctx.currentTime;
@@ -65,32 +67,79 @@ export class AudioSynth {
     osc.frequency.exponentialRampToValueAtTime(420, now + 0.16);
 
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(0.065, now + 0.02);
+    gain.gain.linearRampToValueAtTime(0.06, now + 0.02);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.22);
 
     osc.connect(gain).connect(ctx.destination);
     osc.start(now);
     osc.stop(now + 0.24);
+
+    if (hasWater) {
+      // Subtle watery droplet resonance as stem dips into water
+      const wOsc = ctx.createOscillator();
+      const wGain = ctx.createGain();
+      wOsc.type = 'sine';
+      wOsc.frequency.setValueAtTime(430, now + 0.045);
+      wOsc.frequency.exponentialRampToValueAtTime(760, now + 0.125);
+      wGain.gain.setValueAtTime(0.0001, now + 0.045);
+      wGain.gain.linearRampToValueAtTime(0.032, now + 0.065);
+      wGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.17);
+      wOsc.connect(wGain).connect(ctx.destination);
+      wOsc.start(now + 0.045);
+      wOsc.stop(now + 0.19);
+    }
   }
 
-  /** Warm ceramic resonance when switching vases */
-  public playSwitchVase(): void {
+  /** Material-aware vessel foley: crystalline glass chime, warm ceramic clink, or earthy terracotta tap */
+  public playSwitchVase(material: VesselMaterialAudio = 'porcelain'): void {
     const ctx = this.ensureReady();
     if (!ctx) return;
     const now = ctx.currentTime;
 
-    [523.25, 783.99].forEach((freq, i) => {
+    if (material === 'glass') {
+      [1174.66, 1760.0].forEach((freq, i) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, now + i * 0.015);
+        gain.gain.setValueAtTime(0.0001, now + i * 0.015);
+        gain.gain.linearRampToValueAtTime(0.036 / (i + 1), now + i * 0.015 + 0.008);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + i * 0.015 + 0.34);
+        osc.connect(gain).connect(ctx.destination);
+        osc.start(now + i * 0.015);
+        osc.stop(now + i * 0.015 + 0.36);
+      });
+      return;
+    }
+
+    if (material === 'clay') {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = 'triangle';
-      osc.frequency.setValueAtTime(freq, now + i * 0.03);
-      gain.gain.setValueAtTime(0.0001, now + i * 0.03);
-      gain.gain.linearRampToValueAtTime(0.045 / (i + 1), now + i * 0.03 + 0.015);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + i * 0.03 + 0.32);
+      osc.frequency.setValueAtTime(280, now);
+      osc.frequency.exponentialRampToValueAtTime(175, now + 0.14);
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(0.068, now + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.18);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.2);
+      return;
+    }
+
+    // Porcelain / ceramic warm resonance
+    [554.37, 830.61].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, now + i * 0.028);
+      gain.gain.setValueAtTime(0.0001, now + i * 0.028);
+      gain.gain.linearRampToValueAtTime(0.045 / (i + 1), now + i * 0.028 + 0.014);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + i * 0.028 + 0.3);
 
       osc.connect(gain).connect(ctx.destination);
-      osc.start(now + i * 0.03);
-      osc.stop(now + i * 0.03 + 0.34);
+      osc.start(now + i * 0.028);
+      osc.stop(now + i * 0.028 + 0.32);
     });
   }
 

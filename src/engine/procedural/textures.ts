@@ -1470,14 +1470,48 @@ export function createMoodBackgroundTexture(innerHex: string, outerHex: string):
 }
 
 export function createSoftShadowTexture(): THREE.CanvasTexture {
-  return getOrCreate('soft-shadow', () => {
+  return getOrCreate('soft-shadow-v2', () => {
     const [canvas, ctx] = makeCanvas(256, 256);
-    const grad = ctx.createRadialGradient(128, 128, 12, 128, 128, 124);
-    grad.addColorStop(0, 'rgba(130, 96, 112, 0.28)');
-    grad.addColorStop(0.55, 'rgba(130, 96, 112, 0.12)');
-    grad.addColorStop(1, 'rgba(130, 96, 112, 0)');
+    const grad = ctx.createRadialGradient(128, 128, 6, 128, 128, 124);
+    grad.addColorStop(0, 'rgba(72, 48, 36, 0.42)');
+    grad.addColorStop(0.42, 'rgba(84, 58, 46, 0.24)');
+    grad.addColorStop(0.75, 'rgba(98, 72, 60, 0.08)');
+    grad.addColorStop(1, 'rgba(98, 72, 60, 0)');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, 256, 256);
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.needsUpdate = true;
+    return tex;
+  });
+}
+
+/**
+ * Soft edge-feathered diagonal window sunlight shaft texture for lightweight volumetric air depth.
+ */
+export function createSunbeamShaftTexture(): THREE.CanvasTexture {
+  return getOrCreate('window-sunbeam-shaft', () => {
+    const [canvas, ctx] = makeCanvas(256, 512);
+    // Horizontal soft beam envelope (bright in middle, 0 at left/right edges)
+    const hGrad = ctx.createLinearGradient(0, 0, 256, 0);
+    hGrad.addColorStop(0.0, 'rgba(255, 248, 232, 0)');
+    hGrad.addColorStop(0.24, 'rgba(255, 248, 232, 0.45)');
+    hGrad.addColorStop(0.46, 'rgba(255, 250, 238, 0.85)');
+    hGrad.addColorStop(0.56, 'rgba(255, 248, 232, 0.25)'); // subtle window mullion shadow band!
+    hGrad.addColorStop(0.74, 'rgba(255, 250, 238, 0.72)');
+    hGrad.addColorStop(1.0, 'rgba(255, 248, 232, 0)');
+    ctx.fillStyle = hGrad;
+    ctx.fillRect(0, 0, 256, 512);
+
+    // Multiply by smooth vertical fade (strongest near upper window, gently dissipating toward table)
+    ctx.globalCompositeOperation = 'destination-in';
+    const vGrad = ctx.createLinearGradient(0, 0, 0, 512);
+    vGrad.addColorStop(0.0, 'rgba(255, 255, 255, 0)');
+    vGrad.addColorStop(0.18, 'rgba(255, 255, 255, 0.85)');
+    vGrad.addColorStop(0.68, 'rgba(255, 255, 255, 0.42)');
+    vGrad.addColorStop(1.0, 'rgba(255, 255, 255, 0)');
+    ctx.fillStyle = vGrad;
+    ctx.fillRect(0, 0, 256, 512);
 
     const tex = new THREE.CanvasTexture(canvas);
     tex.needsUpdate = true;

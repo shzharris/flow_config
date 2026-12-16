@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { VASE_OUTER_KNOTS, VASE_PROFILES } from '../VaseConstraint';
+import { createRng, rngRange } from './prng';
 import {
   createBlueBowlTexture,
   createBlushPorcelainTexture,
@@ -230,6 +231,30 @@ export function createVaseMesh(vaseId: VaseId, bouquetSeed: number): THREE.Group
       thread.position.y = profile.neckY + dy;
       thread.renderOrder = 5;
       group.add(thread);
+    }
+
+    // Subtle interior glass condensation water droplets just above the water line
+    const dropRng = createRng('jarDrops', bouquetSeed);
+    const dropMat = new THREE.MeshPhysicalMaterial({
+      color: '#ffffff',
+      transparent: true,
+      opacity: 0.58,
+      roughness: 0.04,
+      clearcoat: 1.0,
+      ior: 1.33,
+      depthWrite: false,
+    });
+    const dropGeom = new THREE.SphereGeometry(0.011, 8, 6);
+    for (let i = 0; i < 20; i++) {
+      const y = rngRange(dropRng, profile.waterLevel + 0.03, profile.neckY - 0.16);
+      const a = rngRange(dropRng, 0, Math.PI * 2);
+      const r = Math.max(0.1, profile.innerRadiusAt(y) - 0.004);
+      const drop = new THREE.Mesh(dropGeom, dropMat);
+      drop.position.set(Math.cos(a) * r, y, Math.sin(a) * r);
+      const s = rngRange(dropRng, 0.55, 1.35);
+      drop.scale.set(s * 0.7, s * 1.15, s * 0.7);
+      drop.renderOrder = 5;
+      group.add(drop);
     }
 
     // Rustic twine bow

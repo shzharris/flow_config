@@ -1,11 +1,13 @@
 import * as THREE from 'three';
 import { MOOD_MAP } from '../data/catalog';
 import { createRng, rngRange } from './procedural/prng';
+import { sharedSssUniforms } from './procedural/sss';
 import {
   createBokehTexture,
   createOakWoodTextureSet,
   createQuiltedCushionTextureSet,
   createSoftShadowTexture,
+  createSunbeamShaftTexture,
   createSunlitPlasterWallTexture,
   createWindowGoboTexture,
 } from './procedural/textures';
@@ -117,7 +119,10 @@ export class StageManager {
   private tableTopMesh: THREE.Mesh;
   private cushionMesh: THREE.Mesh;
   private cushionPipingMesh: THREE.Mesh;
+  private cushionContactShadow: THREE.Mesh;
   private shadowDisc: THREE.Mesh;
+  private sunbeamMeshes: THREE.Mesh[] = [];
+  private tableFallenPetals: THREE.Mesh[] = [];
 
   private petals: FloatingPetal[] = [];
   private dustMotes: DustMote[] = [];
@@ -216,9 +221,9 @@ export class StageManager {
     this.cushionPipingMesh.receiveShadow = true;
     this.scene.add(this.cushionPipingMesh);
 
-    // Soft ambient-occlusion shadow ring tucked in the cushion depression right beneath the vase foot
-    this.shadowDisc = new THREE.Mesh(
-      new THREE.PlaneGeometry(1.18, 1.18),
+    // Dual-Layer Contact Shadows (Layer 1: Cushion firmly grounded on oak planks)
+    this.cushionContactShadow = new THREE.Mesh(
+      new THREE.PlaneGeometry(cushionRadius * 2.38, cushionRadius * 2.38),
       new THREE.MeshBasicMaterial({
         map: createSoftShadowTexture(),
         transparent: true,
@@ -226,9 +231,84 @@ export class StageManager {
         depthWrite: false,
       })
     );
+    this.cushionContactShadow.rotation.x = -Math.PI / 2;
+    this.cushionContactShadow.position.y = TABLE_SURFACE_Y + 0.002;
+    this.scene.add(this.cushionContactShadow);
+
+    // Dual-Layer Contact Shadows (Layer 2: Vase foot weighted inside soft cushion depression)
+    this.shadowDisc = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.16, 1.16),
+      new THREE.MeshBasicMaterial({
+        map: createSoftShadowTexture(),
+        transparent: true,
+        opacity: 0.85,
+        depthWrite: false,
+      })
+    );
     this.shadowDisc.rotation.x = -Math.PI / 2;
     this.shadowDisc.position.y = 0.002;
     this.scene.add(this.shadowDisc);
+
+    // Lightweight Volumetric Window Sunlight Shafts (soft diagonal god-rays from upper-right window)
+    const beamTex = createSunbeamShaftTexture();
+    const beamConfigs = [
+      { pos: [1.65, 3.05, -0.8], rotY: -0.22, rotZ: 0.48, w: 3.4, h: 6.4 },
+      { pos: [1.85, 3.15, -0.4], rotY: 0.28, rotZ: 0.46, w: 3.0, h: 6.2 },
+    ];
+    for (const cfg of beamConfigs) {
+      const bMat = new THREE.MeshBasicMaterial({
+        map: beamTex,
+        color: '#fff6e0',
+        transparent: true,
+        opacity: 0.11,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+      });
+      const bMesh = new THREE.Mesh(new THREE.PlaneGeometry(cfg.w, cfg.h), bMat);
+      bMesh.position.set(cfg.pos[0], cfg.pos[1], cfg.pos[2]);
+      bMesh.rotation.set(0.06, cfg.rotY, cfg.rotZ);
+      bMesh.renderOrder = 6;
+      this.scene.add(bMesh);
+      this.sunbeamMeshes.push(bMesh);
+    }
+
+    // Organic lived-in detail: 2 delicate curled petals resting naturally on the oak wood beside the cushion
+    const fallenShape = new THREE.Shape();
+    fallenShape.moveTo(0, 0);
+    fallenShape.bezierCurveTo(0.065, 0.02, 0.09, 0.12, 0.01, 0.17);
+    fallenShape.bezierCurveTo(-0.08, 0.13, -0.06, 0.03, 0, 0);
+    const fallenGeom = new THREE.ShapeGeometry(fallenShape, 10);
+    // Give each resting petal a delicate natural upward edge curl so it casts a tiny soft shadow on the wood!
+    const fPos = fallenGeom.attributes.position;
+    for (let i = 0; i < fPos.count; i++) {
+      const x = fPos.getX(i);
+      const y = fPos.getY(i);
+      fPos.setZ(i, (x * x * 1.4 + Math.max(0, y - 0.08) * 0.12));
+    }
+    fallenGeom.computeVertexNormals();
+
+    const restingDefs = [
+      { x: -1.32, z: 0.54, rotY: 0.85, scale: 1.05 },
+      { x: 1.24, z: 0.72, rotY: 2.45, scale: 0.88 },
+    ];
+    for (const def of restingDefs) {
+      const pMat = new THREE.MeshPhysicalMaterial({
+        color: '#f7c5d3',
+        roughness: 0.58,
+        sheen: 0.45,
+        side: THREE.DoubleSide,
+      });
+      const petal = new THREE.Mesh(fallenGeom, pMat);
+      petal.rotation.x = -Math.PI / 2;
+      petal.rotation.z = def.rotY;
+      petal.position.set(def.x, TABLE_SURFACE_Y + 0.008, def.z);
+      petal.scale.setScalar(def.scale);
+      petal.castShadow = true;
+      petal.receiveShadow = true;
+      this.scene.add(petal);
+      this.tableFallenPetals.push(petal);
+    }
 
     // 4. Seamless Sunlit Home Plaster Room Backdrop
     const wallGeom = new THREE.CylinderGeometry(14.5, 14.5, 18, 48, 1, true);
@@ -343,6 +423,20 @@ export class StageManager {
 
     this.keyLight.color.set(mood.isDark ? '#ffdfa8' : mood.lightTint);
     this.rimLight.color.set(mood.rimTint);
+
+    // Keep global botanical SSS sunlight color synced with active room light!
+    sharedSssUniforms.uSunColor.value.set(mood.isDark ? '#ffd592' : mood.lightTint);
+
+    // Update lightweight window sunlight shafts & tabletop fallen petals
+    this.sunbeamMeshes.forEach((mesh) => {
+      const mat = mesh.material as THREE.MeshBasicMaterial;
+      mat.color.set(mood.isDark ? '#ffdca0' : mood.lightTint);
+      mat.opacity = mood.isDark ? 0.065 : 0.115;
+    });
+    this.tableFallenPetals.forEach((mesh, idx) => {
+      const mat = mesh.material as THREE.MeshPhysicalMaterial;
+      mat.color.set(mood.petalColors[idx % mood.petalColors.length]);
+    });
 
     if (mood.isDark) {
       this.hemiLight.intensity = 0.42;

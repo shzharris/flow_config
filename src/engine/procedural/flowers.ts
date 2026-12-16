@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { ASSET_MAP } from '../../data/catalog';
 import { createRng, rngRange } from './prng';
+import { applyBotanicalSSS } from './sss';
 import {
   createBotanicalPetalTextureSet,
   createPollenDiscTextureSet,
@@ -98,7 +99,7 @@ function makeVelvetPetalMaterial(opts: PetalMaterialOptions): THREE.MeshPhysical
   const col = new THREE.Color('#ffffff').multiplyScalar(shade);
   const sheenColor = new THREE.Color(opts.primary).lerp(new THREE.Color('#ffffff'), 0.45);
 
-  return new THREE.MeshPhysicalMaterial({
+  const mat = new THREE.MeshPhysicalMaterial({
     map: texSet.map,
     bumpMap: texSet.bumpMap,
     bumpScale: opts.bumpScale ?? 0.022,
@@ -112,6 +113,16 @@ function makeVelvetPetalMaterial(opts: PetalMaterialOptions): THREE.MeshPhysical
     sheenColor,
     side: THREE.DoubleSide,
   });
+
+  // Warm backlit subsurface translucency through thin flower petals
+  const sssTint = new THREE.Color(opts.primary).lerp(new THREE.Color('#fff3dc'), 0.42);
+  const sssStrength =
+    opts.style === 'ruffled-silk' || opts.style === 'narrow-ray'
+      ? 0.52
+      : opts.style === 'cupped-waxy'
+        ? 0.44
+        : 0.42;
+  return applyBotanicalSSS(mat, { tint: sssTint, strength: sssStrength, power: 2.2 });
 }
 
 function createPlanarUvDomeGeometry(radius: number, heightScale: number): THREE.BufferGeometry {
