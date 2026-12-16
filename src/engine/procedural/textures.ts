@@ -635,6 +635,325 @@ export function createStemTextureSet(baseHex: string, seed: number): BotanicalTe
   return set;
 }
 
+// ==================== HOME TABLETOP & NATURAL WINDOW LIGHT TEXTURES ====================
+
+/**
+ * Generates a realistic 1024x1024 light natural oak tabletop texture set (diffuse + bump).
+ */
+export function createOakWoodTextureSet(seed: number): BotanicalTextureSet {
+  const key = `home-oak:${seed & 15}`;
+  const cached = textureSetCache.get(key);
+  if (cached) return cached;
+
+  const size = 1024;
+  const rng = createRng('homeOak', seed & 15);
+  const [mapCanvas, mCtx] = makeCanvas(size, size);
+  const [bumpCanvas, bCtx] = makeCanvas(size, size);
+
+  // Warm sunlit natural honey-oak base (rich enough to show natural grain & window shadows!)
+  const baseGrad = mCtx.createLinearGradient(0, 0, size, 0);
+  baseGrad.addColorStop(0, '#c7a27c');
+  baseGrad.addColorStop(0.35, '#d2b08b');
+  baseGrad.addColorStop(0.7, '#c49d76');
+  baseGrad.addColorStop(1, '#cfa982');
+  mCtx.fillStyle = baseGrad;
+  mCtx.fillRect(0, 0, size, size);
+
+  bCtx.fillStyle = '#808080';
+  bCtx.fillRect(0, 0, size, size);
+
+  // Subtle wide plank tone variation (5 natural oak boards)
+  const plankCount = 5;
+  const plankH = size / plankCount;
+  for (let p = 0; p < plankCount; p++) {
+    const y0 = p * plankH;
+    const toneShift = rngRange(rng, -0.05, 0.05);
+    mCtx.fillStyle = toneShift >= 0 ? 'rgba(255, 246, 232, 0.22)' : 'rgba(148, 108, 72, 0.12)';
+    mCtx.globalAlpha = Math.abs(toneShift) * 9;
+    mCtx.fillRect(0, y0, size, plankH);
+
+    // Subtle board seam groove
+    if (p > 0) {
+      mCtx.globalAlpha = 0.22;
+      mCtx.fillStyle = '#9c7c5c';
+      mCtx.fillRect(0, y0 - 1, size, 2.2);
+
+      bCtx.globalAlpha = 0.65;
+      bCtx.fillStyle = '#2a2a2a';
+      bCtx.fillRect(0, y0 - 1.5, size, 3);
+    }
+
+    // Flowing organic oak grain fibers within each plank
+    const fiberCount = 68;
+    for (let f = 0; f < fiberCount; f++) {
+      const fy = y0 + rngRange(rng, 2, plankH - 2);
+      const waveAmp = rngRange(rng, 1.2, 6.5);
+      const waveFreq = rngRange(rng, 0.004, 0.012);
+      const phase = rngRange(rng, 0, Math.PI * 2);
+      const isDark = f % 3 !== 0;
+
+      mCtx.globalAlpha = rngRange(rng, 0.08, 0.22);
+      mCtx.strokeStyle = isDark ? '#8b6542' : '#ebd4b8';
+      mCtx.lineWidth = rngRange(rng, 0.8, 2.8);
+      mCtx.beginPath();
+      for (let x = 0; x <= size; x += 24) {
+        const y = fy + Math.sin(x * waveFreq + phase) * waveAmp;
+        if (x === 0) mCtx.moveTo(x, y);
+        else mCtx.lineTo(x, y);
+      }
+      mCtx.stroke();
+
+      bCtx.globalAlpha = rngRange(rng, 0.06, 0.15);
+      bCtx.strokeStyle = isDark ? '#585858' : '#a8a8a8';
+      bCtx.lineWidth = rngRange(rng, 0.8, 2.2);
+      bCtx.beginPath();
+      for (let x = 0; x <= size; x += 24) {
+        const y = fy + Math.sin(x * waveFreq + phase) * waveAmp;
+        if (x === 0) bCtx.moveTo(x, y);
+        else bCtx.lineTo(x, y);
+      }
+      bCtx.stroke();
+    }
+
+    // Occasional gentle oak cathedral ring / soft knot
+    if (p % 2 === 0) {
+      const kx = rngRange(rng, 140, size - 140);
+      const ky = y0 + plankH * rngRange(rng, 0.3, 0.7);
+      for (let r = 1; r <= 5; r++) {
+        mCtx.globalAlpha = 0.08;
+        mCtx.strokeStyle = '#a07b58';
+        mCtx.lineWidth = 1.6;
+        mCtx.beginPath();
+        mCtx.ellipse(kx, ky, r * 26, r * 5.2, 0, 0, Math.PI * 2);
+        mCtx.stroke();
+      }
+    }
+  }
+
+  // Fine horizontal oak pores
+  for (let i = 0; i < 650; i++) {
+    const x = rngRange(rng, 0, size);
+    const y = rngRange(rng, 0, size);
+    const len = rngRange(rng, 6, 22);
+    mCtx.globalAlpha = rngRange(rng, 0.05, 0.13);
+    mCtx.fillStyle = '#8f6c4b';
+    mCtx.fillRect(x, y, len, 1.1);
+
+    bCtx.globalAlpha = 0.14;
+    bCtx.fillStyle = '#484848';
+    bCtx.fillRect(x, y, len, 1.1);
+  }
+
+  const map = new THREE.CanvasTexture(mapCanvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = THREE.RepeatWrapping;
+  map.wrapT = THREE.RepeatWrapping;
+  map.repeat.set(2.2, 2.2);
+  map.anisotropy = 4;
+
+  const bumpMap = new THREE.CanvasTexture(bumpCanvas);
+  bumpMap.wrapS = THREE.RepeatWrapping;
+  bumpMap.wrapT = THREE.RepeatWrapping;
+  bumpMap.repeat.set(2.2, 2.2);
+  bumpMap.anisotropy = 4;
+
+  const set: BotanicalTextureSet = { map, bumpMap };
+  textureSetCache.set(key, set);
+  return set;
+}
+
+/**
+ * Generates a delicate woven oatmeal-linen round coaster/placemat texture set (diffuse + bump + alpha).
+ */
+export function createLinenPlacematTextureSet(seed: number): BotanicalTextureSet {
+  const key = `home-linen:${seed & 15}`;
+  const cached = textureSetCache.get(key);
+  if (cached) return cached;
+
+  const size = 512;
+  const rng = createRng('homeLinen', seed & 15);
+  const [mapCanvas, mCtx] = makeCanvas(size, size);
+  const [bumpCanvas, bCtx] = makeCanvas(size, size);
+  const [alphaCanvas, aCtx] = makeCanvas(size, size);
+
+  mCtx.fillStyle = '#e7ddcd';
+  mCtx.fillRect(0, 0, size, size);
+  bCtx.fillStyle = '#808080';
+  bCtx.fillRect(0, 0, size, size);
+
+  // Subtle woven linen warp & weft threads
+  const step = 4;
+  for (let i = 0; i < size; i += step) {
+    const shadeH = rngRange(rng, 0.08, 0.18);
+    mCtx.globalAlpha = shadeH;
+    mCtx.fillStyle = i % 8 === 0 ? '#bfb099' : '#f7f1e6';
+    mCtx.fillRect(0, i, size, 1.8);
+    mCtx.fillRect(i, 0, 1.8, size);
+
+    bCtx.globalAlpha = 0.24;
+    bCtx.fillStyle = i % 8 === 0 ? '#555555' : '#b2b2b2';
+    bCtx.fillRect(0, i, size, 1.8);
+    bCtx.fillRect(i, 0, 1.8, size);
+  }
+
+  // Soft stitched hem ring near outer edge
+  mCtx.globalAlpha = 0.28;
+  mCtx.strokeStyle = '#c5b69f';
+  mCtx.lineWidth = 2.5;
+  mCtx.setLineDash([7, 5]);
+  mCtx.beginPath();
+  mCtx.arc(256, 256, 224, 0, Math.PI * 2);
+  mCtx.stroke();
+  mCtx.setLineDash([]);
+
+  // Soft circular alpha mask
+  aCtx.fillStyle = '#000000';
+  aCtx.fillRect(0, 0, size, size);
+  const aGrad = aCtx.createRadialGradient(256, 256, 225, 256, 256, 250);
+  aGrad.addColorStop(0, '#ffffff');
+  aGrad.addColorStop(0.85, '#ffffff');
+  aGrad.addColorStop(1, '#000000');
+  aCtx.fillStyle = aGrad;
+  aCtx.beginPath();
+  aCtx.arc(256, 256, 250, 0, Math.PI * 2);
+  aCtx.fill();
+
+  const map = new THREE.CanvasTexture(mapCanvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 4;
+
+  const bumpMap = new THREE.CanvasTexture(bumpCanvas);
+  bumpMap.anisotropy = 4;
+
+  const alphaMap = new THREE.CanvasTexture(alphaCanvas);
+
+  const set: BotanicalTextureSet = { map, bumpMap, alphaMap };
+  textureSetCache.set(key, set);
+  return set;
+}
+
+/**
+ * Generates a warm sunlit limewash plaster interior wall texture tinted by the active Mood.
+ * Includes a soft diagonal window sunlight wash across the upper-left wall!
+ */
+export function createSunlitPlasterWallTexture(
+  innerHex: string,
+  outerHex: string,
+  isDark: boolean,
+  seed: number
+): THREE.CanvasTexture {
+  const key = `home-wall:${innerHex}:${outerHex}:${isDark}:${seed & 7}`;
+  return getOrCreate(key, () => {
+    const [canvas, ctx] = makeCanvas(1024, 512);
+    const rng = createRng('homeWall', innerHex, seed & 7);
+
+    // Base warm home limewash plaster gradient (brighter above table, softer shadowed lower wall)
+    const wallTop = isDark ? mixHex(innerHex, '#18223d', 0.25) : mixHex(innerHex, '#f7f1e7', 0.45);
+    const wallBot = isDark ? outerHex : mixHex(outerHex, '#dfd3c5', 0.38);
+    const grad = ctx.createLinearGradient(0, 0, 0, 512);
+    grad.addColorStop(0, wallTop);
+    grad.addColorStop(0.68, mixHex(wallTop, wallBot, 0.45));
+    grad.addColorStop(1, wallBot);
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 1024, 512);
+
+    // Subtle organic plaster trowel clouds
+    for (let i = 0; i < 65; i++) {
+      const cx = rngRange(rng, 0, 1024);
+      const cy = rngRange(rng, 0, 512);
+      const r = rngRange(rng, 55, 190);
+      const rad = ctx.createRadialGradient(cx, cy, 8, cx, cy, r);
+      rad.addColorStop(0, i % 2 === 0 ? (isDark ? '#32426b' : '#ffffff') : wallBot);
+      rad.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.globalAlpha = isDark ? 0.06 : 0.09;
+      ctx.fillStyle = rad;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Soft out-of-focus sunlit window light patch falling diagonally onto the back wall (z = -R is u = 0.5 -> x = 512!)
+    ctx.save();
+    ctx.translate(525, 275);
+    ctx.rotate(-0.16);
+    ctx.filter = 'blur(14px)';
+    ctx.globalAlpha = isDark ? 0.2 : 0.56;
+    ctx.fillStyle = isDark ? '#ffdfa8' : '#fffdf4';
+    const paneW = 115;
+    const paneH = 128;
+    const gap = 22;
+    ctx.fillRect(-paneW - gap * 0.5, -paneH - gap * 0.5, paneW, paneH);
+    ctx.fillRect(gap * 0.5, -paneH - gap * 0.5, paneW, paneH);
+    ctx.fillRect(-paneW - gap * 0.5, gap * 0.5, paneW, paneH);
+    ctx.fillRect(gap * 0.5, gap * 0.5, paneW, paneH);
+
+    // Subtle botanical leaf shadows cast softly across the sunlit window patch
+    ctx.globalAlpha = isDark ? 0.12 : 0.18;
+    ctx.fillStyle = wallBot;
+    for (let i = 0; i < 8; i++) {
+      ctx.beginPath();
+      ctx.ellipse(
+        rngRange(rng, -135, 135),
+        rngRange(rng, -135, 135),
+        rngRange(rng, 22, 54),
+        rngRange(rng, 10, 22),
+        rngRange(rng, -0.8, 0.8),
+        0,
+        Math.PI * 2
+      );
+      ctx.fill();
+    }
+    ctx.restore();
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.needsUpdate = true;
+    return tex;
+  });
+}
+
+/**
+ * Generates a soft window-mullion + botanical leaf-dapple light gobo texture for SpotLight projection!
+ */
+export function createWindowGoboTexture(seed: number): THREE.CanvasTexture {
+  const key = `window-gobo:${seed & 7}`;
+  return getOrCreate(key, () => {
+    const [canvas, ctx] = makeCanvas(512, 512);
+    const rng = createRng('winGobo', seed & 7);
+
+    // Warm sunlit open window interior (bright light passes through white areas)
+    ctx.fillStyle = '#484848';
+    ctx.fillRect(0, 0, 512, 512);
+
+    ctx.save();
+    ctx.filter = 'blur(14px)';
+    // Bright sunlit window opening panes
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(46, 46, 198, 198);
+    ctx.fillRect(268, 46, 198, 198);
+    ctx.fillRect(46, 268, 198, 198);
+    ctx.fillRect(268, 268, 198, 198);
+
+    // Gentle tree-leaf dapple shadows drifting at outer edges of the window beam
+    ctx.fillStyle = '#6c6c6c';
+    for (let i = 0; i < 16; i++) {
+      const a = rngRange(rng, 0, Math.PI * 2);
+      const dist = rngRange(rng, 155, 240);
+      const lx = 256 + Math.cos(a) * dist;
+      const ly = 256 + Math.sin(a) * dist;
+      ctx.beginPath();
+      ctx.ellipse(lx, ly, rngRange(rng, 18, 46), rngRange(rng, 10, 24), rngRange(rng, 0, Math.PI), 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.needsUpdate = true;
+    return tex;
+  });
+}
+
 // ==================== VASE & STAGE TEXTURES ====================
 
 export function createBlushPorcelainTexture(seed: number): THREE.CanvasTexture {
