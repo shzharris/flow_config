@@ -228,17 +228,17 @@ export class StageManager {
     this.fillLight.position.set(-3.0, 2.2, 4.0);
     this.scene.add(this.fillLight);
 
-    // 2. Solid Beveled Natural Oak Tabletop (with Sobel normalMap + roughnessMap!)
+    // 2. Solid Beveled Dark American Walnut Tabletop (hand-rubbed satin wax oil finish)
     const woodTex = createOakWoodTextureSet(bouquetSeed);
     const woodMat = new THREE.MeshPhysicalMaterial({
       map: woodTex.map,
       normalMap: woodTex.normalMap,
-      normalScale: new THREE.Vector2(0.75, 0.75),
+      normalScale: new THREE.Vector2(0.85, 0.85),
       roughnessMap: woodTex.roughnessMap,
-      roughness: 0.78,
-      metalness: 0.0,
-      clearcoat: 0.14,
-      clearcoatRoughness: 0.55,
+      roughness: 0.56,
+      metalness: 0.04,
+      clearcoat: 0.24,
+      clearcoatRoughness: 0.42,
     });
     const tableGeom = createBeveledOakTableGeometry(5.8, 0.24);
     this.tableTopMesh = new THREE.Mesh(tableGeom, woodMat);
@@ -246,7 +246,7 @@ export class StageManager {
     this.tableTopMesh.receiveShadow = true;
     this.scene.add(this.tableTopMesh);
 
-    // 3. 3D Sculpted Soft Quilted Linen Cushion Pad (软垫) resting on the table & cradling the vase!
+    // 3. 3D Sculpted Soft Quilted Flax-Linen Cushion Pad (软垫) resting on the walnut table
     const cushionRadius = CUSHION_RADIUS;
     const cushionTex = createQuiltedCushionTextureSet(bouquetSeed);
     const cushionMat = new THREE.MeshPhysicalMaterial({
@@ -256,9 +256,9 @@ export class StageManager {
       roughnessMap: cushionTex.roughnessMap,
       roughness: 0.92,
       metalness: 0.0,
-      sheen: 0.62,
-      sheenRoughness: 0.82,
-      sheenColor: new THREE.Color('#fffaf0'),
+      sheen: 0.58,
+      sheenRoughness: 0.84,
+      sheenColor: new THREE.Color('#f7ecda'),
     });
     this.cushionMesh = new THREE.Mesh(createSoftCushionGeometry(cushionRadius), cushionMat);
     this.cushionMesh.castShadow = true;
@@ -267,10 +267,10 @@ export class StageManager {
 
     // Stitched fabric piping cord wrapping neatly around the soft cushion's waist seam
     const pipingMat = new THREE.MeshPhysicalMaterial({
-      color: '#d8cbb8',
+      color: '#b2a38d',
       roughness: 0.9,
-      sheen: 0.5,
-      sheenColor: new THREE.Color('#fff9ee'),
+      sheen: 0.45,
+      sheenColor: new THREE.Color('#f5ead8'),
     });
     this.cushionPipingMesh = new THREE.Mesh(
       new THREE.TorusGeometry(cushionRadius * 0.995, 0.015, 12, 72),
@@ -377,14 +377,15 @@ export class StageManager {
       this.tableFallenPetals.push(petal);
     }
 
-    // 4. Seamless Sunlit Home Plaster Room Backdrop
-    const wallGeom = new THREE.CylinderGeometry(14.5, 14.5, 18, 48, 1, true);
+    // 4. Seamless Wabi-Sabi Gallery Limewash Plaster Backdrop
+    // Bottom of cylinder (v = 1.0 warm golden glow) aligns cleanly right at the walnut table horizon (y ≈ -0.25)!
+    const wallGeom = new THREE.CylinderGeometry(14.5, 14.5, 12.5, 48, 1, true);
     const wallMat = new THREE.MeshBasicMaterial({
       side: THREE.BackSide,
       fog: false,
     });
     this.roomWallMesh = new THREE.Mesh(wallGeom, wallMat);
-    this.roomWallMesh.position.y = 5.2;
+    this.roomWallMesh.position.y = 6.0;
     this.scene.add(this.roomWallMesh);
 
     // 5. Floating Golden Sunbeam Dust Motes & Delicate Drifting Petals
@@ -483,22 +484,22 @@ export class StageManager {
     wallMat.needsUpdate = true;
 
     const fogColor = mood.isDark
-      ? new THREE.Color(mood.bgOuter)
-      : new THREE.Color(mood.bgOuter).lerp(new THREE.Color('#eee5d8'), 0.45);
+      ? new THREE.Color('#181d2b')
+      : new THREE.Color('#7a6c5d').lerp(new THREE.Color(mood.bgOuter), 0.16);
     this.scene.background = fogColor;
-    this.scene.fog = new THREE.Fog(fogColor, 7.5, 16.5);
+    this.scene.fog = new THREE.Fog(fogColor, 9.5, 18.5);
 
-    this.keyLight.color.set(mood.isDark ? '#ffdfa8' : mood.lightTint);
-    this.rimLight.color.set(mood.rimTint);
+    this.keyLight.color.set(mood.isDark ? '#ffdfa8' : '#ffefd6');
+    this.rimLight.color.set(mood.isDark ? '#f5cfa0' : '#ffdfb2');
 
-    // Keep global botanical SSS sunlight color synced with active room light!
-    sharedSssUniforms.uSunColor.value.set(mood.isDark ? '#ffd592' : mood.lightTint);
+    // Keep global botanical SSS sunlight color synced with warm gallery sunlight
+    sharedSssUniforms.uSunColor.value.set(mood.isDark ? '#ffd592' : '#ffebd0');
 
     // Update lightweight window sunlight shafts & tabletop fallen petals
     this.sunbeamMeshes.forEach((mesh) => {
       const mat = mesh.material as THREE.MeshBasicMaterial;
-      mat.color.set(mood.isDark ? '#ffdca0' : mood.lightTint);
-      mat.opacity = mood.isDark ? 0.065 : 0.115;
+      mat.color.set('#ffe7bd');
+      mat.opacity = mood.isDark ? 0.05 : 0.085;
     });
     this.tableFallenPetals.forEach((mesh, idx) => {
       const mat = mesh.material as THREE.MeshPhysicalMaterial;
@@ -506,31 +507,32 @@ export class StageManager {
     });
 
     if (mood.isDark) {
-      this.hemiLight.intensity = 0.42;
-      this.hemiLight.groundColor.set('#4a3c30');
-      this.keyLight.intensity = 1.68;
-      this.windowSpot.color.set('#ffd996');
-      this.windowSpot.intensity = 24;
-      this.rimLight.intensity = 0.72;
+      this.hemiLight.intensity = 0.38;
+      this.hemiLight.groundColor.set('#221814');
+      this.keyLight.intensity = 1.95;
+      this.windowSpot.color.set('#ffd694');
+      this.windowSpot.intensity = 22;
+      this.rimLight.intensity = 0.85;
       this.scene.environmentIntensity = 0.24;
     } else {
-      this.hemiLight.intensity = 0.72;
-      this.hemiLight.groundColor.set('#c4a07d');
-      this.keyLight.intensity = 1.78;
-      this.windowSpot.color.set(mood.lightTint);
-      this.windowSpot.intensity = 15;
-      this.rimLight.intensity = 0.58;
-      this.scene.environmentIntensity = 0.38;
+      // Sculptural wabi-sabi gallery lighting: crisp warm key light, deep walnut ground bounce, glowing rim
+      this.hemiLight.intensity = 0.56;
+      this.hemiLight.groundColor.set('#38281f');
+      this.keyLight.intensity = 2.05;
+      this.windowSpot.color.set('#ffebd0');
+      this.windowSpot.intensity = 16;
+      this.rimLight.intensity = 0.82;
+      this.scene.environmentIntensity = 0.36;
     }
 
     const tableMat = this.tableTopMesh.material as THREE.MeshPhysicalMaterial;
-    tableMat.color.set(mood.isDark ? '#a8927c' : '#ffffff');
+    tableMat.color.set(mood.isDark ? '#bfb0a2' : '#ffffff');
 
     const cushionMat = this.cushionMesh.material as THREE.MeshPhysicalMaterial;
-    cushionMat.color.set(mood.isDark ? '#c6b8a6' : '#ffffff');
+    cushionMat.color.set(mood.isDark ? '#b5a898' : '#ffffff');
 
     const pipingMat = this.cushionPipingMesh.material as THREE.MeshPhysicalMaterial;
-    pipingMat.color.set(mood.isDark ? '#a89a88' : '#d8cbb8');
+    pipingMat.color.set(mood.isDark ? '#928576' : '#b2a38d');
 
     this.dustMotes.forEach((m) => {
       m.sprite.material.color.set(mood.isDark ? '#ffe4a8' : '#fff8e2');
