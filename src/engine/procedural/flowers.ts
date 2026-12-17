@@ -38,6 +38,7 @@ function createThickBotanicalPetalGeometry(
   const gridCount = cols * rows;
 
   const positions: number[] = new Array(gridCount * 2 * 3);
+  const colors: number[] = new Array(gridCount * 2 * 3);
   const uvs: number[] = new Array(gridCount * 2 * 2);
   const indices: number[] = [];
 
@@ -90,10 +91,20 @@ function createThickBotanicalPetalGeometry(
       const idxF = iv * cols + iu;
       const idxB = gridCount + idxF;
 
+      // Baked inter-petal crevice AO: tucked lower base & concave overlap pocket stay deeply shaded,
+      // while exposed curled rim catches full straight-line light!
+      const baseCreviceAO = 0.42 + 0.58 * Math.pow(v, 0.72);
+      const cupPocketAO = 1.0 - 0.14 * (1 - s * s) * (1 - v);
+      const frontAO = Math.min(1, baseCreviceAO * cupPocketAO);
+      const backAO = Math.min(1, baseCreviceAO * 0.84);
+
       // Front face (+Z)
       positions[idxF * 3] = x;
       positions[idxF * 3 + 1] = y;
       positions[idxF * 3 + 2] = zMid + halfT;
+      colors[idxF * 3] = frontAO;
+      colors[idxF * 3 + 1] = frontAO * (0.94 + 0.06 * v); // subtly warmer in deep crevice shadow
+      colors[idxF * 3 + 2] = frontAO * (0.91 + 0.09 * v);
       uvs[idxF * 2] = u;
       uvs[idxF * 2 + 1] = v;
 
@@ -101,6 +112,9 @@ function createThickBotanicalPetalGeometry(
       positions[idxB * 3] = x;
       positions[idxB * 3 + 1] = y;
       positions[idxB * 3 + 2] = zMid - halfT;
+      colors[idxB * 3] = backAO;
+      colors[idxB * 3 + 1] = backAO * (0.95 + 0.05 * v);
+      colors[idxB * 3 + 2] = backAO * (0.92 + 0.08 * v);
       uvs[idxB * 2] = u;
       uvs[idxB * 2 + 1] = v;
     }
@@ -126,6 +140,7 @@ function createThickBotanicalPetalGeometry(
 
   const geom = new THREE.BufferGeometry();
   geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geom.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   geom.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   geom.setIndex(indices);
   geom.computeVertexNormals();
@@ -147,6 +162,7 @@ function createBotanicalPetalGeometry(
   const segU = 8;
   const segV = 10;
   const positions: number[] = [];
+  const colors: number[] = [];
   const uvs: number[] = [];
   const indices: number[] = [];
 
@@ -154,6 +170,7 @@ function createBotanicalPetalGeometry(
     const v = iv / segV;
     const baseTaper = 0.42 + 0.58 * Math.min(1, Math.pow(v * 2.2, 0.6));
     const halfW = width * 0.5 * baseTaper;
+    const rayAO = 0.54 + 0.46 * Math.pow(v, 0.65);
 
     for (let iu = 0; iu <= segU; iu++) {
       const u = iu / segU;
@@ -167,6 +184,7 @@ function createBotanicalPetalGeometry(
       const ruffleZ = ruffle > 0 ? Math.sin(s * Math.PI * 2.5) * ruffle * Math.pow(v, 1.9) : 0;
 
       positions.push(x, y, cupZ + archZ + reflexZ + ruffleZ);
+      colors.push(rayAO, rayAO * (0.96 + 0.04 * v), rayAO * (0.93 + 0.07 * v));
       uvs.push(u, v);
     }
   }
@@ -183,6 +201,7 @@ function createBotanicalPetalGeometry(
 
   const geom = new THREE.BufferGeometry();
   geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geom.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   geom.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   geom.setIndex(indices);
   geom.computeVertexNormals();
@@ -234,12 +253,14 @@ function makeVelvetPetalMaterial(opts: PetalMaterialOptions): THREE.MeshPhysical
     alphaMap: opts.useAlpha === false ? undefined : texSet.alphaMap,
     alphaTest: opts.useAlpha === false ? 0 : 0.46,
     color: baseTint,
+    vertexColors: true,
     roughness: opts.roughness ?? 0.64,
     metalness: 0.0,
     sheen: opts.sheen ?? 0.62,
     sheenRoughness: 0.65,
     sheenColor,
     side: opts.doubleSide === false ? THREE.FrontSide : THREE.DoubleSide,
+    shadowSide: THREE.DoubleSide,
   });
 
   // Outer petals glow with sunlit SSS; deep dense inner cup stays dark & sculptural!
@@ -987,12 +1008,15 @@ export function createFlowerHead(
     const rows = segV + 1;
     const gridCount = cols * rows;
     const positions: number[] = new Array(gridCount * 2 * 3);
+    const colors: number[] = new Array(gridCount * 2 * 3);
     const uvs: number[] = new Array(gridCount * 2 * 2);
     const indices: number[] = [];
 
     for (let iv = 0; iv <= segV; iv++) {
       const v = iv / segV;
       const baseR = 0.03 + Math.pow(v, 1.2) * 0.18;
+      const outAO = 0.64 + 0.36 * Math.pow(v, 0.6);
+      const inAO = 0.36 + 0.64 * Math.pow(v, 0.85);
       for (let iu = 0; iu <= segU; iu++) {
         const u = iu / segU;
         const angle = (u - 0.5) * Math.PI * 2.15;
@@ -1010,12 +1034,18 @@ export function createFlowerHead(
         positions[idxOut * 3] = Math.sin(angle) * (r + wallHalf);
         positions[idxOut * 3 + 1] = y;
         positions[idxOut * 3 + 2] = Math.cos(angle) * (r + wallHalf);
+        colors[idxOut * 3] = outAO;
+        colors[idxOut * 3 + 1] = outAO;
+        colors[idxOut * 3 + 2] = outAO * (0.96 + 0.04 * v);
         uvs[idxOut * 2] = u;
         uvs[idxOut * 2 + 1] = v;
 
         positions[idxIn * 3] = Math.sin(angle) * Math.max(0.01, r - wallHalf);
         positions[idxIn * 3 + 1] = y;
         positions[idxIn * 3 + 2] = Math.cos(angle) * Math.max(0.01, r - wallHalf);
+        colors[idxIn * 3] = inAO;
+        colors[idxIn * 3 + 1] = inAO * 0.98;
+        colors[idxIn * 3 + 2] = inAO * 0.94;
         uvs[idxIn * 2] = u;
         uvs[idxIn * 2 + 1] = v;
       }
@@ -1036,6 +1066,7 @@ export function createFlowerHead(
     }
     const spatheGeom = new THREE.BufferGeometry();
     spatheGeom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    spatheGeom.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
     spatheGeom.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
     spatheGeom.setIndex(indices);
     spatheGeom.computeVertexNormals();

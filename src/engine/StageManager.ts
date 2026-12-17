@@ -197,21 +197,26 @@ export class StageManager {
     this.hemiLight = new THREE.HemisphereLight('#fffdf8', '#c4a07d', 0.72);
     this.scene.add(this.hemiLight);
 
-    this.keyLight = new THREE.DirectionalLight('#fff4e0', 1.78);
-    this.keyLight.position.set(4.6, 5.8, 3.6);
+    // Primary angled sunlight streaming through a side window with tight bouquet-focused shadow frustum
+    // so individual petals cast crisp straight-line self-shadows onto neighboring petals!
+    this.keyLight = new THREE.DirectionalLight('#fff2da', 2.25);
+    this.keyLight.position.set(4.4, 5.6, 3.4);
+    this.keyLight.target.position.set(0, 1.45, 0);
     this.keyLight.castShadow = true;
     this.keyLight.shadow.mapSize.set(2048, 2048);
-    this.keyLight.shadow.camera.near = 1.0;
-    this.keyLight.shadow.camera.far = 18;
-    const d = 4.4;
+    this.keyLight.shadow.camera.near = 2.0;
+    this.keyLight.shadow.camera.far = 14.5;
+    const d = 3.1;
     this.keyLight.shadow.camera.left = -d;
     this.keyLight.shadow.camera.right = d;
     this.keyLight.shadow.camera.top = d;
     this.keyLight.shadow.camera.bottom = -d;
-    this.keyLight.shadow.bias = -0.0003;
-    this.keyLight.shadow.normalBias = 0.018;
-    this.keyLight.shadow.radius = 3.2;
+    // Ultra-fine bias & normalBias prevent peter-panning across 1.5–3cm petal gaps!
+    this.keyLight.shadow.bias = -0.00018;
+    this.keyLight.shadow.normalBias = 0.0038;
+    this.keyLight.shadow.radius = 1.65;
     this.scene.add(this.keyLight);
+    this.scene.add(this.keyLight.target);
 
     this.windowSpot = new THREE.SpotLight('#fff6e5', 15, 22, Math.PI * 0.27, 0.55, 1.1);
     this.windowSpot.position.set(5.4, 6.8, 4.2);
@@ -261,7 +266,8 @@ export class StageManager {
       sheenColor: new THREE.Color('#f7ecda'),
     });
     this.cushionMesh = new THREE.Mesh(createSoftCushionGeometry(cushionRadius), cushionMat);
-    this.cushionMesh.castShadow = true;
+    // Cushion receives crisp bouquet/vase shadows; its own oak-table occlusion is handled cleanly by cushionContactShadow (zero self-acne at ultra-fine normalBias!)
+    this.cushionMesh.castShadow = false;
     this.cushionMesh.receiveShadow = true;
     this.scene.add(this.cushionMesh);
 
@@ -507,22 +513,22 @@ export class StageManager {
     });
 
     if (mood.isDark) {
-      this.hemiLight.intensity = 0.38;
+      this.hemiLight.intensity = 0.34;
       this.hemiLight.groundColor.set('#221814');
-      this.keyLight.intensity = 1.95;
+      this.keyLight.intensity = 2.15;
       this.windowSpot.color.set('#ffd694');
-      this.windowSpot.intensity = 22;
-      this.rimLight.intensity = 0.85;
-      this.scene.environmentIntensity = 0.24;
+      this.windowSpot.intensity = 20;
+      this.rimLight.intensity = 0.78;
+      this.scene.environmentIntensity = 0.22;
     } else {
-      // Sculptural wabi-sabi gallery lighting: crisp warm key light, deep walnut ground bounce, glowing rim
-      this.hemiLight.intensity = 0.56;
+      // Sculptural wabi-sabi gallery lighting: strong crisp key light vs lower ambient fill so petal-on-petal shadows clearly read!
+      this.hemiLight.intensity = 0.44;
       this.hemiLight.groundColor.set('#38281f');
-      this.keyLight.intensity = 2.05;
+      this.keyLight.intensity = 2.3;
       this.windowSpot.color.set('#ffebd0');
-      this.windowSpot.intensity = 16;
-      this.rimLight.intensity = 0.82;
-      this.scene.environmentIntensity = 0.36;
+      this.windowSpot.intensity = 13;
+      this.rimLight.intensity = 0.72;
+      this.scene.environmentIntensity = 0.3;
     }
 
     const tableMat = this.tableTopMesh.material as THREE.MeshPhysicalMaterial;
