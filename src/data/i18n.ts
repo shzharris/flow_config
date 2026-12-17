@@ -34,28 +34,18 @@ export interface I18nStrings {
   vaseNarrow: string;
   vaseMedium: string;
   vaseWide: string;
-  tabShare: string;
-  // M3 features
+  tabSave: string;
   myBouquets: string;
   templates: string;
-  shareBouquet: string;
   saveToGallery: string;
   exportImage: string;
   savedToast: string;
-  copiedToast: string;
   templateAppliedToast: string;
   loadedToast: string;
   galleryLimitError: string;
   storageUnavailableError: string;
-  brokenShareLinkToast: string;
-  unsupportedShareVersionToast: string;
-  // Share modal
-  shareModalTitle: string;
-  shareModalDesc: string;
-  copyLink: string;
-  copied: string;
-  previewShowcase: string;
-  exportSectionTitle: string;
+  exportModalTitle: string;
+  exportModalDesc: string;
   exportPure: string;
   exportPureDesc: string;
   exportFramed: string;
@@ -65,24 +55,15 @@ export interface I18nStrings {
   longPressSaveHint: string;
   downloadDirect: string;
   close: string;
-  // Gallery modal
   galleryModalTitle: string;
   galleryEmpty: string;
   galleryCount: (count: number, max: number) => string;
   galleryLoad: string;
-  galleryShare: string;
   galleryDelete: string;
   defaultBouquetTitle: string;
-  // Templates modal
   templatesModalTitle: string;
   templatesModalDesc: string;
   useTemplate: string;
-  // Showcase mode
-  showcaseBadge: string;
-  showcaseHint: string;
-  showcaseRemix: string;
-  showcaseCreateNew: string;
-  showcaseExitPreview: string;
 }
 
 export const I18N: Record<Locale, I18nStrings> = {
@@ -120,26 +101,18 @@ export const I18N: Record<Locale, I18nStrings> = {
     vaseNarrow: '窄口',
     vaseMedium: '直筒',
     vaseWide: '宽口剑山',
-    tabShare: '作品与分享',
+    tabSave: '作品与导出',
     myBouquets: '我的花束',
     templates: '灵感模板',
-    shareBouquet: '分享成品链接',
     saveToGallery: '存入花束集',
-    exportImage: '导出美图',
+    exportImage: '导出高清美图',
     savedToast: '已存入「我的花束」',
-    copiedToast: '成品链接已复制，发给好友即可 3D 赏花',
     templateAppliedToast: '已应用灵感模板（支持一键撤销）',
     loadedToast: '已载入花束（支持一键撤销）',
     galleryLimitError: '我的花束已达 50 束上限，请先清理几束后再保存',
     storageUnavailableError: '当前无痕/隐私浏览模式限制了本地作品集存储',
-    brokenShareLinkToast: '分享链接已损坏或格式无效，已为你打开默认创作舞台',
-    unsupportedShareVersionToast: '该分享链接来自更新的版本，已为你打开默认创作舞台',
-    shareModalTitle: '分享与导出成品',
-    shareModalDesc: '整束 3D 花束已压缩编码进短链（不含任何文字信息），他人点开即可 360° 转动观赏。',
-    copyLink: '复制短链',
-    copied: '已复制',
-    previewShowcase: '预览成品观赏态',
-    exportSectionTitle: '导出高清图片',
+    exportModalTitle: '导出高清美图',
+    exportModalDesc: '以高清分辨率定格当前 3D 视角，支持纯净壁纸或艺术画框典藏版。',
     exportPure: '纯净花束图',
     exportPureDesc: '高清无边框，适合壁纸与头像',
     exportFramed: '艺术画框典藏图',
@@ -153,17 +126,11 @@ export const I18N: Record<Locale, I18nStrings> = {
     galleryEmpty: '还没有保存过花束，快把满意的作品存入这里吧',
     galleryCount: (count, max) => `${count} / ${max}`,
     galleryLoad: '载入编辑',
-    galleryShare: '复制链接',
     galleryDelete: '删除',
     defaultBouquetTitle: '我的花束',
     templatesModalTitle: '灵感模板',
     templatesModalDesc: '选一套精选花艺起手式，应用后仍可自由微调或随时撤销。',
     useTemplate: '套用此花束',
-    showcaseBadge: '3D 成品观赏',
-    showcaseHint: '单指/左键可 360° 转动赏花 · 滚轮/双指缩放细节',
-    showcaseRemix: '以此花束继续创作',
-    showcaseCreateNew: '返回我的工作台',
-    showcaseExitPreview: '返回编辑',
   },
   en: {
     appName: 'PetalCraft',
@@ -199,26 +166,18 @@ export const I18N: Record<Locale, I18nStrings> = {
     vaseNarrow: 'Narrow',
     vaseMedium: 'Medium',
     vaseWide: 'Wide Bowl',
-    tabShare: 'Save & Share',
+    tabSave: 'Save & Export',
     myBouquets: 'My Bouquets',
     templates: 'Templates',
-    shareBouquet: 'Share Bouquet Link',
     saveToGallery: 'Save to Gallery',
-    exportImage: 'Export PNG',
+    exportImage: 'Export High-Res PNG',
     savedToast: 'Saved to My Bouquets',
-    copiedToast: 'Bouquet link copied — anyone can view it in 3D',
     templateAppliedToast: 'Template applied (undo anytime)',
     loadedToast: 'Bouquet loaded (undo anytime)',
     galleryLimitError: 'Gallery limit (50 bouquets) reached. Delete a few to save more.',
     storageUnavailableError: 'Local gallery storage is restricted in Private Browsing mode.',
-    brokenShareLinkToast: 'This share link is invalid or corrupted. Opened the studio instead.',
-    unsupportedShareVersionToast: 'This link uses a newer schema version. Opened the studio instead.',
-    shareModalTitle: 'Share & Export Bouquet',
-    shareModalDesc: 'Your entire 3D arrangement is packed into a compact URL (no free-text data). Recipients can orbit it in 3D.',
-    copyLink: 'Copy Link',
-    copied: 'Copied',
-    previewShowcase: 'Preview 3D Showcase',
-    exportSectionTitle: 'Export High-Res Image',
+    exportModalTitle: 'Export High-Res Image',
+    exportModalDesc: 'Capture your current 3D camera angle as a crisp borderless PNG or framed art print.',
     exportPure: 'Pure Bouquet PNG',
     exportPureDesc: 'Borderless high-res for wallpaper or avatar',
     exportFramed: 'Art Frame Edition',
@@ -232,16 +191,10 @@ export const I18N: Record<Locale, I18nStrings> = {
     galleryEmpty: 'No saved bouquets yet. Save your favorite creations here!',
     galleryCount: (count, max) => `${count} / ${max}`,
     galleryLoad: 'Edit',
-    galleryShare: 'Copy Link',
     galleryDelete: 'Delete',
     defaultBouquetTitle: 'Bouquet',
     templatesModalTitle: 'Inspiration Templates',
     templatesModalDesc: 'Start from a curated floral composition — edit freely or undo anytime.',
     useTemplate: 'Use Template',
-    showcaseBadge: '3D Bouquet Showcase',
-    showcaseHint: 'Drag to orbit 360° · Pinch or scroll to admire petals up close',
-    showcaseRemix: 'Remix this bouquet',
-    showcaseCreateNew: 'Open my studio',
-    showcaseExitPreview: 'Back to editor',
   },
 };

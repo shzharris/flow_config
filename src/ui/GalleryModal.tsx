@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Copy, FolderOpen, Trash2, X } from 'lucide-react';
+import { FolderOpen, Trash2, X } from 'lucide-react';
 import { I18N } from '../data/i18n';
 import {
   deleteSavedBouquet,
@@ -8,21 +8,18 @@ import {
   MAX_GALLERY_ITEMS,
   type SavedBouquetRecord,
 } from '../state/galleryDb';
-import { buildShareUrl } from '../state/shareCodec';
 import type { BouquetSnapshot, Locale } from '../types/bouquet';
 
 interface GalleryModalProps {
   locale: Locale;
   onClose: () => void;
   onLoadSnapshot: (snapshot: BouquetSnapshot) => void;
-  onCopiedLink: () => void;
 }
 
 export const GalleryModal: React.FC<GalleryModalProps> = ({
   locale,
   onClose,
   onLoadSnapshot,
-  onCopiedLink,
 }) => {
   const t = I18N[locale];
   const [items, setItems] = useState<SavedBouquetRecord[]>([]);
@@ -77,21 +74,6 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
     }
   };
 
-  const handleCopyShare = async (snapshot: BouquetSnapshot) => {
-    const url = buildShareUrl(snapshot);
-    try {
-      await navigator.clipboard.writeText(url);
-    } catch {
-      const input = document.createElement('input');
-      input.value = url;
-      document.body.appendChild(input);
-      input.select();
-      document.execCommand('copy');
-      document.body.removeChild(input);
-    }
-    onCopiedLink();
-  };
-
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal-card modal-wide" onClick={(e) => e.stopPropagation()}>
@@ -143,14 +125,6 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                   >
                     <FolderOpen size={13} />
                     <span>{t.galleryLoad}</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="chip-btn"
-                    onClick={() => handleCopyShare(item.snapshot)}
-                    title={t.galleryShare}
-                  >
-                    <Copy size={13} />
                   </button>
                   <button
                     type="button"
