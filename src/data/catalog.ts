@@ -21,7 +21,7 @@ export const FLOWER_CATALOG: AssetCatalogItem[] = [
     isDrooping: false,
     stemColor: '#5d7c58',
     stemRadius: 0.024,
-    headRadius: 0.34,
+    headRadius: 0.40,
     palettes: [
       { id: 0, primary: '#d94f64', secondary: '#a62a41', center: '#7d1c30', labelZh: '经典红', labelEn: 'Classic Red' },
       { id: 1, primary: '#f4a9ba', secondary: '#e27b94', center: '#d6607d', labelZh: '柔粉', labelEn: 'Blush Pink' },
@@ -40,7 +40,7 @@ export const FLOWER_CATALOG: AssetCatalogItem[] = [
     isDrooping: false,
     stemColor: '#6b8e63',
     stemRadius: 0.026,
-    headRadius: 0.28,
+    headRadius: 0.32,
     palettes: [
       { id: 0, primary: '#f3b2c0', secondary: '#e47f97', center: '#f9e3e8', labelZh: '柔粉', labelEn: 'Soft Pink' },
       { id: 1, primary: '#fae19c', secondary: '#eeb852', center: '#fff4d4', labelZh: '奶黄', labelEn: 'Cream Yellow' },
@@ -59,7 +59,7 @@ export const FLOWER_CATALOG: AssetCatalogItem[] = [
     isDrooping: false,
     stemColor: '#66885c',
     stemRadius: 0.02,
-    headRadius: 0.36,
+    headRadius: 0.41,
     palettes: [
       { id: 0, primary: '#fdfcf8', secondary: '#eae6dc', center: '#e9b83b', labelZh: '经典白黄', labelEn: 'Classic White' },
       { id: 1, primary: '#fce2ea', secondary: '#ecc0cf', center: '#e5b33d', labelZh: '樱花粉', labelEn: 'Petal Pink' },
@@ -77,7 +77,7 @@ export const FLOWER_CATALOG: AssetCatalogItem[] = [
     isDrooping: false,
     stemColor: '#5c7c57',
     stemRadius: 0.027,
-    headRadius: 0.42,
+    headRadius: 0.48,
     palettes: [
       { id: 0, primary: '#f6c2ce', secondary: '#e492a7', center: '#f2d08f', labelZh: '浅粉', labelEn: 'Blush Peony' },
       { id: 1, primary: '#e37796', secondary: '#bd4c6f', center: '#f2ca7d', labelZh: '玫粉', labelEn: 'Berry Rose' },
@@ -95,7 +95,7 @@ export const FLOWER_CATALOG: AssetCatalogItem[] = [
     isDrooping: false,
     stemColor: '#5b7e57',
     stemRadius: 0.025,
-    headRadius: 0.42,
+    headRadius: 0.46,
     palettes: [
       { id: 0, primary: '#fdf5f7', secondary: '#f1b8c8', center: '#d98c3f', labelZh: '粉白', labelEn: 'Blush Lily' },
       { id: 1, primary: '#fdfcf9', secondary: '#e5ead8', center: '#d99838', labelZh: '纯白', labelEn: 'Pure White' },
@@ -113,7 +113,7 @@ export const FLOWER_CATALOG: AssetCatalogItem[] = [
     isDrooping: false,
     stemColor: '#5d814c',
     stemRadius: 0.031,
-    headRadius: 0.43,
+    headRadius: 0.48,
     palettes: [
       { id: 0, primary: '#f6c23b', secondary: '#dc941c', center: '#5c3c24', labelZh: '暖金黄', labelEn: 'Golden Sun' },
       { id: 1, primary: '#fae06b', secondary: '#e1b52d', center: '#6b4829', labelZh: '柠檬黄', labelEn: 'Lemon Bright' },
@@ -131,7 +131,7 @@ export const FLOWER_CATALOG: AssetCatalogItem[] = [
     isDrooping: false,
     stemColor: '#64855d',
     stemRadius: 0.023,
-    headRadius: 0.38,
+    headRadius: 0.44,
     palettes: [
       { id: 0, primary: '#f7b290', secondary: '#e27f59', center: '#c8603c', labelZh: '蜜桃橙', labelEn: 'Peach Sorbet' },
       { id: 1, primary: '#f7becb', secondary: '#e38ca2', center: '#c6667f', labelZh: '柔粉', labelEn: 'Soft Rose' },
@@ -150,7 +150,7 @@ export const FLOWER_CATALOG: AssetCatalogItem[] = [
     isDrooping: false,
     stemColor: '#5b7a58',
     stemRadius: 0.03,
-    headRadius: 0.45,
+    headRadius: 0.48,
     palettes: [
       { id: 0, primary: '#a3bce4', secondary: '#7797cb', center: '#d6e3f7', labelZh: '雾霾蓝', labelEn: 'Mist Blue' },
       { id: 1, primary: '#c4b1e3', secondary: '#9a82c4', center: '#e5dcf5', labelZh: '丁香紫', labelEn: 'Lilac Haze' },
@@ -223,7 +223,7 @@ export const FLOWER_CATALOG: AssetCatalogItem[] = [
     isDrooping: false,
     stemColor: '#65885c',
     stemRadius: 0.017,
-    headRadius: 0.38,
+    headRadius: 0.41,
     palettes: [
       { id: 0, primary: '#f5b0c7', secondary: '#df789b', center: '#edc042', labelZh: '樱花粉', labelEn: 'Sakura Pink' },
       { id: 1, primary: '#ee8980', secondary: '#ce5751', center: '#ebc049', labelZh: '珊瑚红', labelEn: 'Poppy Coral' },

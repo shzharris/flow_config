@@ -1,4 +1,4 @@
-import { resolveStemPose, VASE_PROFILES } from '../engine/VaseConstraint';
+import { resolveBouquetStems, resolveStemPose, VASE_PROFILES } from '../engine/VaseConstraint';
 import type { AssetId, BouquetSnapshot, MoodId, StemPose, VaseId } from '../types/bouquet';
 
 export interface BouquetTemplate {
@@ -28,13 +28,16 @@ function compileTemplate(
     vaseId,
     moodId,
     bouquetSeed,
-    stems: defs.map((d, idx) => ({
-      id: `tpl_${idx + 1}`,
-      assetId: d.assetId,
-      seed: d.seed,
-      desired: { ...d.pose },
-      resolved: resolveStemPose(d.pose, d.assetId, vase),
-    })),
+    stems: resolveBouquetStems(
+      defs.map((d, idx) => ({
+        id: `tpl_${idx + 1}`,
+        assetId: d.assetId,
+        seed: d.seed,
+        desired: { ...d.pose },
+        resolved: resolveStemPose(d.pose, d.assetId, vase),
+      })),
+      vase
+    ),
   };
 }
 

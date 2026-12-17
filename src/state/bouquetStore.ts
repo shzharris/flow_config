@@ -1,6 +1,7 @@
 import { ASSET_MAP, MAX_STEMS } from '../data/catalog';
 import {
   createInitialStemPose,
+  resolveBouquetStems,
   resolveStemPose,
   VASE_PROFILES,
   wrapAngle,
@@ -133,13 +134,16 @@ export function createStarterSnapshot(): BouquetSnapshot {
     },
   ];
 
-  const stems: StemInstance[] = defs.map((d) => ({
-    id: nextStemId(),
-    assetId: d.assetId,
-    seed: d.seed,
-    desired: { ...d.desired },
-    resolved: resolveStemPose(d.desired, d.assetId, vase),
-  }));
+  const stems = resolveBouquetStems(
+    defs.map((d) => ({
+      id: nextStemId(),
+      assetId: d.assetId,
+      seed: d.seed,
+      desired: { ...d.desired },
+      resolved: resolveStemPose(d.desired, d.assetId, vase),
+    })),
+    vase
+  );
 
   return {
     vaseId,
@@ -176,7 +180,7 @@ export function loadDraftOrStarter(): BouquetSnapshot {
         resolved: resolveStemPose(desired, s.assetId, vase),
       });
     }
-    return { vaseId, moodId, bouquetSeed, stems };
+    return { vaseId, moodId, bouquetSeed, stems: resolveBouquetStems(stems, vase) };
   } catch {
     return createStarterSnapshot();
   }
@@ -290,27 +294,25 @@ export class BouquetStore {
       desired,
       resolved,
     };
+    const nextStems = resolveBouquetStems([...this.state.stems, stem], vase, stem.id);
     this.state = {
       ...this.state,
-      stems: [...this.state.stems, stem],
+      stems: nextStems,
       selectedStemId: stem.id,
     };
     this.emit(true);
-    return stem;
+    return nextStems[nextStems.length - 1];
   }
 
   /**
    * Non-destructive vase switch: preserves every stem's `desired` pose and re-resolves `resolved`
-   * against the new vase profile so previewing a narrow vase and switching back restores the wide shape!
+   * against the new vase profile AND bloom-vs-bloom collision separation!
    */
   public setVase(vaseId: VaseId): void {
     if (this.state.vaseId === vaseId) return;
     this.pushUndo();
     const vase = VASE_PROFILES[vaseId];
-    const nextStems = this.state.stems.map((s) => ({
-      ...s,
-      resolved: resolveStemPose(s.desired, s.assetId, vase),
-    }));
+    const nextStems = resolveBouquetStems(this.state.stems, vase);
     this.state = {
       ...this.state,
       vaseId,
@@ -358,13 +360,16 @@ export class BouquetStore {
       ...patch,
     };
     const nextResolved = resolveStemPose(nextDesired, target.assetId, vase);
-    const nextStems = [...this.state.stems];
-    nextStems[idx] = {
+    const updatedStems = [...this.state.stems];
+    updatedStems[idx] = {
       ...target,
       desired: nextDesired,
       resolved: nextResolved,
     };
-    this.state = { ...this.state, stems: nextStems };
+    this.state = {
+      ...this.state,
+      stems: resolveBouquetStems(updatedStems, vase, stemId),
+    };
     this.emit(recordUndo);
   }
 
@@ -375,13 +380,17 @@ export class BouquetStore {
   ): void {
     const idx = this.state.stems.findIndex((s) => s.id === stemId);
     if (idx === -1) return;
-    const nextStems = [...this.state.stems];
-    nextStems[idx] = {
-      ...nextStems[idx],
+    const vase = VASE_PROFILES[this.state.vaseId];
+    const updatedStems = [...this.state.stems];
+    updatedStems[idx] = {
+      ...updatedStems[idx],
       desired,
       resolved,
     };
-    this.state = { ...this.state, stems: nextStems };
+    this.state = {
+      ...this.state,
+      stems: resolveBouquetStems(updatedStems, vase, stemId),
+    };
     this.emit(false);
   }
 
@@ -412,13 +421,14 @@ export class BouquetStore {
       desired: nextDesired,
       resolved,
     };
+    const nextStems = resolveBouquetStems([...this.state.stems, copy], vase, copy.id);
     this.state = {
       ...this.state,
-      stems: [...this.state.stems, copy],
+      stems: nextStems,
       selectedStemId: copy.id,
     };
     this.emit(true);
-    return copy;
+    return nextStems[nextStems.length - 1];
   }
 
   public removeStem(stemId: string): void {
@@ -467,7 +477,7 @@ export class BouquetStore {
       vaseId,
       moodId: snapshot.moodId,
       bouquetSeed: snapshot.bouquetSeed & 255,
-      stems,
+      stems: resolveBouquetStems(stems, vase),
       selectedStemId: null,
     };
     this.emit(true);

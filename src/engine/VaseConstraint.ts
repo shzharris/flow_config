@@ -477,8 +477,25 @@ export function buildStemCurve(
 }
 
 /**
- * Generates an aesthetically balanced initial pose for a newly added stem using
- * golden-angle anti-overlap scatter inside the vase mouth.
+ * Effective 3D collision radius for bloom-vs-bloom separation:
+ * Flowers reserve their full lush petal volume; delicate greens use a soft smaller core
+ * so foliage can still weave naturally around flowers without forcefully scattering blooms.
+ */
+function getCollisionRadius(assetId: AssetId): number {
+  const asset = ASSET_MAP[assetId];
+  if (asset.category === 'green') {
+    return 0.16;
+  }
+  if (assetId === 'babys-breath' || assetId === 'lavender') {
+    return asset.headRadius * 0.62;
+  }
+  return asset.headRadius * 0.96;
+}
+
+/**
+ * Generates an aesthetically balanced, collision-free initial pose for a newly added stem by
+ * evaluating 24 deterministic candidate pockets around the bouquet and picking the one with
+ * the best 3D clearance from all existing flower heads!
  */
 export function createInitialStemPose(
   assetId: AssetId,
@@ -490,41 +507,191 @@ export function createInitialStemPose(
   const rng = createRng('spawn', assetId, seed, existingStems.length);
   const idx = existingStems.length;
   const goldenAngle = 2.399963229728653;
-
-  // Pick least crowded azimuth around the mouth
-  const baseTheta = wrapAngle(idx * goldenAngle + (rng() - 0.5) * 0.35);
-  const ringFrac = idx === 0 ? 0.14 : clamp(0.28 + ((idx % 5) / 5) * 0.58 + (rng() - 0.5) * 0.12, 0.12, 0.88);
-
-  // Greens tend to sit slightly further out & tilted to frame the bouquet
   const isGreen = asset.category === 'green';
-  const anchorR = isGreen ? clamp(ringFrac + 0.18, 0.35, 0.92) : ringFrac;
-  const azimuth = wrapAngle(baseTheta + (rng() - 0.5) * 0.28);
+  const myRadius = getCollisionRadius(assetId);
 
-  const baseTilt = asset.isDrooping
-    ? 0.62
-    : isGreen
-      ? 0.34 + ringFrac * 0.3
-      : idx === 0
-        ? 0.08
-        : 0.18 + ringFrac * 0.34;
+  // Precompute existing head positions & collision radii
+  const existingHeads = existingStems.map((s) => ({
+    pos: buildStemCurve(s.resolved, s.assetId, vase).headPosition,
+    radius: getCollisionRadius(s.assetId),
+    isFlower: ASSET_MAP[s.assetId].category === 'flower',
+  }));
 
-  const height =
-    vase.defaultHeight *
-    asset.defaultHeightScale *
-    (idx === 0 ? 1.06 : 0.86 + rng() * 0.24);
+  const candidateCount = existingStems.length === 0 ? 1 : 24;
+  let bestPose: StemPose | null = null;
+  let bestScore = -Infinity;
 
-  const desired: StemPose = {
-    anchorR,
-    anchorTheta: baseTheta,
-    height,
-    tilt: baseTilt,
-    azimuth,
-    bend: clamp(asset.defaultBend + (rng() - 0.5) * 0.08, -0.1, asset.maxBend),
-    roll: wrapAngle(rng() * TWO_PI),
-    colorShift: 0,
-  };
+  for (let c = 0; c < candidateCount; c++) {
+    const baseTheta = wrapAngle((idx + c) * goldenAngle + (rng() - 0.5) * 0.32);
+    const tier = c % 4;
+    const ringFrac =
+      idx === 0
+        ? 0.14
+        : clamp(0.24 + (tier / 3) * 0.64 + (rng() - 0.5) * 0.1, 0.12, 0.9);
+    const anchorR = isGreen ? clamp(ringFrac + 0.16, 0.32, 0.92) : ringFrac;
+    const azimuth = wrapAngle(baseTheta + (rng() - 0.5) * 0.25);
 
-  return resolveStemPose(desired, assetId, vase);
+    const baseTilt = asset.isDrooping
+      ? 0.62
+      : isGreen
+        ? 0.34 + ringFrac * 0.34
+        : idx === 0
+          ? 0.08
+          : 0.14 + (tier / 3) * 0.52;
+
+    const heightScale = idx === 0 ? 1.06 : 0.78 + ((c % 5) / 4) * 0.42 + (rng() - 0.5) * 0.08;
+    const height = vase.defaultHeight * asset.defaultHeightScale * heightScale;
+
+    const candidateDesired: StemPose = {
+      anchorR,
+      anchorTheta: baseTheta,
+      height,
+      tilt: baseTilt,
+      azimuth,
+      bend: clamp(asset.defaultBend + (rng() - 0.5) * 0.08, -0.1, asset.maxBend),
+      roll: wrapAngle(rng() * TWO_PI),
+      colorShift: 0,
+    };
+
+    const resolved = resolveStemPose(candidateDesired, assetId, vase);
+    const headPos = buildStemCurve(resolved, assetId, vase).headPosition;
+
+    let minClearance = 1.5;
+    for (const ex of existingHeads) {
+      // Only enforce strict clearance against flowers (or between two greens)
+      if (!isGreen && !ex.isFlower) continue;
+      const dist = headPos.distanceTo(ex.pos);
+      const clearance = dist - (myRadius + ex.radius);
+      if (clearance < minClearance) {
+        minClearance = clearance;
+      }
+    }
+
+    // Prefer positive clearance (zero overlap) and natural mid-bouquet balance
+    const balanceBonus = -Math.abs(heightScale - 0.98) * 0.18 - Math.abs(ringFrac - 0.52) * 0.08;
+    const score = (minClearance < 0 ? minClearance * 4.0 : Math.min(minClearance, 0.45)) + balanceBonus;
+
+    if (score > bestScore) {
+      bestScore = score;
+      bestPose = resolved;
+    }
+  }
+
+  return bestPose!;
+}
+
+/**
+ * Bouquet-wide iterative 3D bloom-head collision separation solver (deterministic & non-destructive):
+ * Prevents large blooms (e.g. Peony + Sunflower, Hydrangea + Rose) from intersecting each other
+ * when added, dragged close together, duplicated, or squeezed into a narrower vase!
+ * Preserves each stem's `desired` intent while outputting collision-free `resolved` poses.
+ */
+export function resolveBouquetStems(
+  stems: ReadonlyArray<StemInstance>,
+  vase: VaseGeometryProfile,
+  pinnedStemId?: string | null
+): StemInstance[] {
+  if (stems.length === 0) return [];
+
+  // 1. Start from each stem's individual vase-clamped resolved pose
+  const working: StemPose[] = stems.map((s) => resolveStemPose(s.desired, s.assetId, vase));
+  if (stems.length === 1) {
+    return [{ ...stems[0], resolved: working[0] }];
+  }
+
+  const radii = stems.map((s) => getCollisionRadius(s.assetId));
+  const isFlower = stems.map((s) => ASSET_MAP[s.assetId].category === 'flower');
+
+  const iterations = 10;
+  for (let iter = 0; iter < iterations; iter++) {
+    const heads = working.map((pose, idx) =>
+      buildStemCurve(pose, stems[idx].assetId, vase).headPosition
+    );
+    let anyOverlap = false;
+
+    for (let i = 0; i < stems.length; i++) {
+      for (let j = i + 1; j < stems.length; j++) {
+        // Focus collision separation strictly on flower-flower pairs (so leaves can nestle softly!)
+        if (!isFlower[i] || !isFlower[j]) continue;
+
+        const minDist = radii[i] + radii[j] + 0.02;
+        const delta = heads[j].clone().sub(heads[i]);
+        const dist = delta.length();
+
+        if (dist >= minDist) continue;
+        anyOverlap = true;
+
+        const overlap = minDist - dist;
+        if (dist < 1e-4) {
+          // Deterministic separation axis if two heads ever coincide exactly
+          const fallbackA = ((i * 2.399 + j * 1.17) % TWO_PI);
+          delta.set(Math.cos(fallbackA), 0.35, Math.sin(fallbackA)).normalize();
+        } else {
+          delta.divideScalar(dist);
+        }
+
+        // If user is actively dragging/editing one stem, let the neighbor yield more (75% vs 25%)
+        const iPinned = pinnedStemId && stems[i].id === pinnedStemId;
+        const jPinned = pinnedStemId && stems[j].id === pinnedStemId;
+        const weightI = iPinned ? 0.28 : jPinned ? 0.72 : 0.5;
+        const weightJ = 1 - weightI;
+
+        // Nudge both stems apart along natural polar directions (azimuth + tilt + vertical tiering)
+        const applyNudge = (idx: number, pushDir: THREE.Vector3, amount: number) => {
+          const pose = working[idx];
+          const head = heads[idx];
+          const horizR = Math.max(0.22, Math.hypot(head.x, head.z));
+
+          // Radial unit vector & tangent unit vector at current head azimuth
+          const radX = Math.cos(pose.azimuth);
+          const radZ = Math.sin(pose.azimuth);
+          const tanX = -radZ;
+          const tanZ = radX;
+
+          const radialPush = pushDir.x * radX + pushDir.z * radZ;
+          const tangentPush = pushDir.x * tanX + pushDir.z * tanZ;
+          const verticalPush = pushDir.y;
+
+          const nextAzimuth = wrapAngle(pose.azimuth + (tangentPush * amount * 0.92) / horizR);
+          const nextAnchorTheta = wrapAngle(pose.anchorTheta + (tangentPush * amount * 0.35) / horizR);
+          const nextTilt = pose.tilt + (radialPush * amount * 0.75) / Math.max(0.6, pose.height);
+
+          // Gentle vertical layering when horizontally crowded inside narrow necks!
+          const verticalBoost =
+            Math.abs(verticalPush) > 0.15
+              ? verticalPush * amount * 0.65
+              : (idx % 2 === 0 ? 1 : -1) * amount * 0.28;
+          const nextHeight = pose.height + verticalBoost;
+
+          const nextAnchorR = clamp(pose.anchorR + radialPush * amount * 0.18, 0.08, 0.94);
+
+          working[idx] = resolveStemPose(
+            {
+              ...pose,
+              anchorR: nextAnchorR,
+              anchorTheta: nextAnchorTheta,
+              azimuth: nextAzimuth,
+              tilt: nextTilt,
+              height: nextHeight,
+            },
+            stems[idx].assetId,
+            vase
+          );
+        };
+
+        const stepMag = overlap * 0.68;
+        applyNudge(i, delta.clone().negate(), stepMag * weightI);
+        applyNudge(j, delta, stepMag * weightJ);
+      }
+    }
+
+    if (!anyOverlap) break;
+  }
+
+  return stems.map((s, idx) => ({
+    ...s,
+    resolved: working[idx],
+  }));
 }
 
 /**
