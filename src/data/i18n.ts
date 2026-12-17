@@ -22,6 +22,8 @@ export interface I18nStrings {
   cameraReset: string;
   soundOn: string;
   soundOff: string;
+  musicOn: string;
+  musicOff: string;
   langSwitch: string;
   inspectorHeight: string;
   inspectorBend: string;
@@ -89,6 +91,8 @@ export const I18N: Record<Locale, I18nStrings> = {
     cameraReset: '复位',
     soundOn: '音效开',
     soundOff: '已静音',
+    musicOn: '轻音乐',
+    musicOff: '音乐关',
     langSwitch: 'EN',
     inspectorHeight: '剪枝高度',
     inspectorBend: '花茎弯折',
@@ -154,6 +158,8 @@ export const I18N: Record<Locale, I18nStrings> = {
     cameraReset: 'Reset',
     soundOn: 'Sound On',
     soundOff: 'Muted',
+    musicOn: 'Music',
+    musicOff: 'Music Off',
     langSwitch: '中文',
     inspectorHeight: 'Height',
     inspectorBend: 'Bend',

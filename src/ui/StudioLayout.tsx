@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Eye,
   Globe,
+  Music,
   Orbit,
   Redo2,
   RotateCcw,
@@ -11,6 +12,7 @@ import {
 } from 'lucide-react';
 import { MAX_STEMS, MOOD_MAP } from '../data/catalog';
 import { I18N } from '../data/i18n';
+import { AmbientMusicEngine } from '../engine/AmbientMusic';
 import { AudioSynth, type VesselMaterialAudio } from '../engine/AudioSynth';
 import { BouquetEngine } from '../engine/BouquetEngine';
 import { BouquetStore } from '../state/bouquetStore';
@@ -55,10 +57,12 @@ function vaseHasVisibleWater(vaseId: VaseId): boolean {
 export const StudioLayout: React.FC = () => {
   const store = useMemo(() => new BouquetStore(), []);
   const audio = useMemo(() => new AudioSynth(), []);
+  const bgm = useMemo(() => new AmbientMusicEngine(), []);
 
   const [state, setState] = useState<BouquetState>(() => store.getState());
   const [locale, setLocale] = useState<Locale>(detectInitialLocale);
   const [muted, setMuted] = useState<boolean>(() => audio.isMuted());
+  const [bgmEnabled, setBgmEnabled] = useState<boolean>(() => bgm.isEnabled());
   const [autoRotate, setAutoRotate] = useState<boolean>(false);
   const [isMobile, setIsMobile] = useState(() => window.innerWidth < 960);
 
@@ -82,6 +86,19 @@ export const StudioLayout: React.FC = () => {
       toastTimerRef.current = null;
     }, 2800);
   }, []);
+
+  // Dispose BGM cleanly on unmount & unlock gently on first global pointer gesture
+  useEffect(() => {
+    const onFirstGesture = () => {
+      audio.unlock();
+      bgm.unlockAndStartIfEnabled();
+    };
+    window.addEventListener('pointerdown', onFirstGesture, { passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', onFirstGesture);
+      bgm.dispose();
+    };
+  }, [audio, bgm]);
 
   useEffect(() => {
     const onResize = () => setIsMobile(window.innerWidth < 960);
@@ -185,6 +202,12 @@ export const StudioLayout: React.FC = () => {
       audio.unlock();
       audio.playSelect();
     }
+  };
+
+  const toggleBgm = () => {
+    const next = !bgmEnabled;
+    setBgmEnabled(next);
+    bgm.setEnabled(next);
   };
 
   const handleAddStem = (assetId: AssetId) => {
@@ -299,6 +322,16 @@ export const StudioLayout: React.FC = () => {
           </div>
 
           <div className="top-actions">
+            <button
+              type="button"
+              className={`glass-btn ${bgmEnabled ? 'active' : ''}`}
+              onClick={toggleBgm}
+              title={bgmEnabled ? t.musicOn : t.musicOff}
+              aria-label={bgmEnabled ? t.musicOn : t.musicOff}
+            >
+              <Music size={15} />
+              {!isMobile && <span>{bgmEnabled ? t.musicOn : t.musicOff}</span>}
+            </button>
             <button
               type="button"
               className="glass-btn"

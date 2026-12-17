@@ -137,6 +137,12 @@ body,
   border-color: var(--accent);
 }
 
+.glass-btn.active:hover:not(:disabled) {
+  background: #c83868;
+  border-color: #c83868;
+  color: #ffffff;
+}
+
 .glass-btn:disabled {
   opacity: 0.42;
   cursor: not-allowed;
