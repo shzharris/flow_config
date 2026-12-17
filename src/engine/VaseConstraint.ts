@@ -176,11 +176,11 @@ export const VASE_PROFILES: Record<VaseId, VaseGeometryProfile> = {
     mouthType: 'wide',
     anchorMode: 'kenzan',
     kenzanHeight: 0.06,
-    kenzanRadius: 0.34,
-    maxTilt: 1.18,
-    minHeight: 0.75,
-    maxHeight: 2.45,
-    defaultHeight: 1.55,
+    kenzanRadius: 0.24,
+    maxTilt: 0.84,
+    minHeight: 1.10,
+    maxHeight: 2.50,
+    defaultHeight: 1.72,
     isTransparent: false,
     innerRadiusAt: makeInnerProfile(VASE_OUTER_KNOTS['blue-bowl'], 0.055),
     outerRadiusAt: makeOuterProfile(VASE_OUTER_KNOTS['blue-bowl']),
@@ -286,18 +286,24 @@ export function computeMaxAllowedTilt(
       maxTan = Math.min(maxTan, 0.35);
     }
   } else {
-    // Kenzan mode: stem rises from kenzanY through rim at neckY along (+dx * tan(tilt), +1, +dz * tan(tilt))
+    // Kenzan mode: stem rises from kenzanY through inner bowl & exits cleanly inside rim at neckY
     const kenzanY = vase.bottomY + vase.kenzanHeight;
-    const dy = Math.max(0.1, vase.neckY - kenzanY);
-    const rimR = Math.max(0.08, vase.neckRadius - STEM_CLEARANCE);
-    // Solve |a + s * d|^2 <= rimR^2 where s = dy * tan(tilt)
-    const aDotD = ax * dx + az * dz;
-    const aSq = ax * ax + az * az;
-    const disc = aDotD * aDotD - (aSq - rimR * rimR);
-    if (disc > 0) {
-      const maxS = -aDotD + Math.sqrt(disc);
-      const tanLimit = Math.max(0.15, maxS / dy);
-      maxTan = Math.min(maxTan, tanLimit);
+    const samples = 6;
+    for (let i = 1; i <= samples; i++) {
+      const y = kenzanY + ((vase.neckY - kenzanY) * i) / samples;
+      const dy = Math.max(0.08, y - kenzanY);
+      const allowedR = Math.max(0.08, vase.innerRadiusAt(y) - STEM_CLEARANCE * 1.8);
+      // Solve |a + s * d|^2 <= allowedR^2 where s = dy * tan(tilt)
+      const aDotD = ax * dx + az * dz;
+      const aSq = ax * ax + az * az;
+      const disc = aDotD * aDotD - (aSq - allowedR * allowedR);
+      if (disc <= 0) {
+        maxTan = Math.min(maxTan, 0.12);
+      } else {
+        const maxS = -aDotD + Math.sqrt(disc);
+        const tanLimit = Math.max(0.12, maxS / dy);
+        maxTan = Math.min(maxTan, tanLimit);
+      }
     }
   }
 
@@ -356,6 +362,8 @@ export interface StemCurveResult {
   leanDir: THREE.Vector3;
   /** Normalized parameter t in [0, 1] along curve corresponding to the pivot */
   pivotT: number;
+  /** Normalized parameter t in [0, 1] where the stem exits above the vase mouth (neckY) */
+  exitT: number;
 }
 
 /**
@@ -415,20 +423,31 @@ export function buildStemCurve(
   points.push(pivot.clone());
 
   // 2. Exposed upper stem with graceful parabolic arch / droop
-  const upperSteps = 7;
+  const upperSteps = 8;
   const L = resolved.height;
   const bend = resolved.bend;
+  const isKenzan = vase.anchorMode === 'kenzan';
+  // In 'kenzan' mode, the stem must rise cleanly from the kenzan pin bed up past neckY
+  // BEFORE gravity bend/droop or outer-wall pushout can engage.
+  const rimClearY = vase.neckY + 0.06;
+  const climbY = Math.max(0.1, rimClearY - pivot.y);
+  const rimExitT = isKenzan
+    ? clamp(climbY / Math.max(0.15, L * Math.max(0.25, axisDir.y)), 0.18, 0.78)
+    : 0;
+  const bendLen = isKenzan ? L * Math.max(0.22, 1 - rimExitT) : L;
+  let hasClearedRim = !isKenzan;
 
   for (let i = 1; i <= upperSteps; i++) {
     const t = i / upperSteps;
     // Base straight extension along axisDir
     const p = pivot.clone().addScaledVector(axisDir, L * t);
 
-    // Natural gravity/arch bend increases quadratically along stem
-    const bendQuad = t * t;
-    const droopStrength = asset.isDrooping ? 1.15 : 0.62;
-    const outwardArc = bend * L * 0.42 * bendQuad;
-    const gravityDrop = Math.max(0, bend) * L * droopStrength * Math.pow(t, 2.3);
+    // Only bend the cantilevered upper portion AFTER clearing the bowl rim
+    const bendT = isKenzan ? Math.max(0, (t - rimExitT) / Math.max(0.15, 1 - rimExitT)) : t;
+    const bendQuad = bendT * bendT;
+    const droopStrength = asset.isDrooping ? (isKenzan ? 1.42 : 1.15) : 0.62;
+    const outwardArc = bend * bendLen * (isKenzan ? 0.56 : 0.42) * bendQuad;
+    const gravityDrop = Math.max(0, bend) * bendLen * droopStrength * Math.pow(bendT, 2.2);
 
     p.x += leanX * outwardArc;
     p.z += leanZ * outwardArc;
@@ -439,17 +458,36 @@ export function buildStemCurve(
       p.y = 0.08;
     }
 
-    // Outer vase envelope pushout: any upper stem point descending near/below rim
-    // is pushed radially outward so it drapes smoothly OVER the vase belly, never piercing it!
-    if (p.y <= vase.neckY + 0.08 && t > 0.12) {
-      const outerR = vase.outerRadiusAt(p.y) + OUTER_CLEARANCE;
+    if (!hasClearedRim) {
+      // Stem is still ascending INSIDE the bowl cavity (below neckY): keep strictly INSIDE innerRadiusAt(y)!
+      if (p.y >= vase.neckY + 0.04) {
+        hasClearedRim = true;
+      } else {
+        const innerMaxR = Math.max(0.05, vase.innerRadiusAt(p.y) - STEM_CLEARANCE * 1.5);
+        const hr = Math.hypot(p.x, p.z);
+        if (hr > innerMaxR && hr > 1e-5) {
+          const s = innerMaxR / hr;
+          p.x *= s;
+          p.z *= s;
+        }
+      }
+    } else if (p.y <= vase.neckY + 0.08 && t > 0.12) {
+      // Stem has already exited above the rim and is now arching/drooping back down outside:
+      // push radially OUTSIDE outerRadiusAt(y) so trailing ivy drapes over the lip without piercing!
+      const outerClear = isKenzan ? OUTER_CLEARANCE * 1.45 : OUTER_CLEARANCE;
+      const outerR = vase.outerRadiusAt(p.y) + outerClear;
       const hr = Math.hypot(p.x, p.z);
       if (hr < outerR) {
         const dirX = hr > 1e-4 ? p.x / hr : leanX;
         const dirZ = hr > 1e-4 ? p.z / hr : leanZ;
-        // Blend smoothly near the rim so the stem curves over the lip
-        if (vase.anchorMode === 'neck' && p.y > vase.neckY - 0.05) {
-          p.y = Math.max(p.y, vase.neckY + 0.03);
+        if (p.y > vase.neckY - 0.05) {
+          p.y = Math.max(p.y, vase.neckY + 0.055);
+          if (isKenzan && asset.isDrooping) {
+            const rimOuter = vase.outerRadiusAt(vase.neckY) + outerClear;
+            const pushedR = Math.max(hr, Math.min(rimOuter, hr + 0.14));
+            p.x = dirX * pushedR;
+            p.z = dirZ * pushedR;
+          }
         } else {
           p.x = dirX * outerR;
           p.z = dirZ * outerR;
@@ -465,6 +503,20 @@ export function buildStemCurve(
   const headTangent = curve.getTangent(1).normalize();
   const pivotT = pivotIdx / (points.length - 1);
 
+  // Locate normalized curve parameter where stem cleanly exits above the vessel mouth (neckY)
+  let exitT = pivotT;
+  if (isKenzan) {
+    exitT = Math.min(0.82, pivotT + (1 - pivotT) * rimExitT);
+    const probeSteps = 32;
+    for (let s = 0; s <= probeSteps; s++) {
+      const u = pivotT + ((1 - pivotT) * s) / probeSteps;
+      if (curve.getPoint(u).y >= vase.neckY + 0.05) {
+        exitT = Math.min(0.84, u);
+        break;
+      }
+    }
+  }
+
   return {
     curve,
     pivot,
@@ -473,6 +525,7 @@ export function buildStemCurve(
     headTangent,
     leanDir,
     pivotT,
+    exitT,
   };
 }
 

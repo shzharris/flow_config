@@ -109,8 +109,8 @@ export const BOUQUET_TEMPLATES: BouquetTemplate[] = [
         { assetId: 'calla-lily', seed: 49, pose: { anchorR: 0.45, anchorTheta: 0.35, height: 1.62, tilt: 0.48, azimuth: 0.35, bend: 0.24, roll: 5.9, colorShift: 0 } },
         { assetId: 'pussy-willow', seed: 83, pose: { anchorR: 0.52, anchorTheta: 3.2, height: 2.28, tilt: 0.54, azimuth: 3.1, bend: 0.34, roll: 0.8, colorShift: 0 } },
         { assetId: 'pussy-willow', seed: 117, pose: { anchorR: 0.48, anchorTheta: 4.2, height: 2.04, tilt: 0.38, azimuth: 4.2, bend: 0.28, roll: 2.1, colorShift: 0 } },
-        { assetId: 'fern', seed: 61, pose: { anchorR: 0.62, anchorTheta: 0.9, height: 1.48, tilt: 0.74, azimuth: 0.85, bend: 0.48, roll: 0.4, colorShift: 0 } },
-        { assetId: 'ivy', seed: 95, pose: { anchorR: 0.78, anchorTheta: 2.1, height: 1.24, tilt: 0.86, azimuth: 2.1, bend: 0.82, roll: 0.5, colorShift: 0 } },
+        { assetId: 'fern', seed: 61, pose: { anchorR: 0.58, anchorTheta: 0.9, height: 1.66, tilt: 0.62, azimuth: 0.85, bend: 0.44, roll: 0.4, colorShift: 0 } },
+        { assetId: 'ivy', seed: 95, pose: { anchorR: 0.68, anchorTheta: 2.1, height: 1.62, tilt: 0.66, azimuth: 2.1, bend: 0.82, roll: 0.5, colorShift: 0 } },
       ]),
   },
   {

@@ -202,8 +202,8 @@ export function buildStemTubeAndLeaves(
   const leafTs =
     asset.category === 'flower' && assetId !== 'babys-breath' && assetId !== 'lavender'
       ? [
-          THREE.MathUtils.lerp(curveRes.pivotT, 1, 0.34),
-          THREE.MathUtils.lerp(curveRes.pivotT, 1, 0.58),
+          THREE.MathUtils.lerp(curveRes.exitT, 1, 0.32),
+          THREE.MathUtils.lerp(curveRes.exitT, 1, 0.58),
         ]
       : [];
 
@@ -258,7 +258,7 @@ export function buildStemTubeAndLeaves(
     const prickleGeom = new THREE.ConeGeometry(0.011, 0.034, 6);
     prickleGeom.translate(0, 0.017, 0);
     for (let i = 0; i < 4; i++) {
-      const t = THREE.MathUtils.lerp(curveRes.pivotT, 1, 0.18 + i * 0.2);
+      const t = THREE.MathUtils.lerp(curveRes.exitT, 1, 0.18 + i * 0.2);
       const pt = curveRes.curve.getPointAt(t);
       const tan = curveRes.curve.getTangentAt(t).normalize();
       const thornNode = new THREE.Group();
@@ -353,7 +353,7 @@ export function buildGreenFoliageAlongStem(
   const palette = asset.palettes[colorShift % asset.palettes.length] ?? asset.palettes[0];
   const rng = createRng('green', assetId, seed);
 
-  const startT = THREE.MathUtils.lerp(curveRes.pivotT, 1, 0.14);
+  const startT = THREE.MathUtils.lerp(curveRes.exitT, 1, assetId === 'fern' ? 0.18 : 0.12);
 
   if (assetId === 'eucalyptus') {
     const leafMat = makeBotanicalLeafMaterial(
@@ -599,7 +599,7 @@ export function buildGreenFoliageAlongStem(
     grainGeom.scale(0.68, 1.55, 0.58);
     const awnGeom = new THREE.CylinderGeometry(0.002, 0.0035, 0.25, 4);
 
-    const headStartT = THREE.MathUtils.lerp(curveRes.pivotT, 1, 0.54);
+    const headStartT = THREE.MathUtils.lerp(curveRes.exitT, 1, 0.54);
     const pairs = 12;
     for (let i = 0; i < pairs; i++) {
       const u = i / (pairs - 1);
